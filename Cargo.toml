@@ -5,6 +5,8 @@ members = [".", "examples/slam/rust"]
 name = "shall"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
+repository = "https://github.com/xentropic-dev/shall"
 description = "Executable requirements in Markdown, checked against implementations in any language"
 
 [dependencies]
