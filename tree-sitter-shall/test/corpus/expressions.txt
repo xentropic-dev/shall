@@ -1,0 +1,97 @@
+================================================================================
+Arithmetic binds tighter than comparison, comparison tighter than logic
+================================================================================
+
+requirement r(a: int, b: int) -> bool = a + b * 2 > 3 and not a == b or true
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (requirement
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (primitive_type))
+      (parameter
+        name: (identifier)
+        type: (primitive_type)))
+    result: (primitive_type)
+    body: (binary_expression
+      left: (binary_expression
+        left: (binary_expression
+          left: (binary_expression
+            left: (identifier)
+            right: (binary_expression
+              left: (identifier)
+              right: (integer)))
+          right: (integer))
+        right: (unary_expression
+          operand: (binary_expression
+            left: (identifier)
+            right: (identifier))))
+      right: (boolean))))
+
+================================================================================
+If, let and negation
+================================================================================
+
+requirement r(x: f32) -> f32 =
+  let half = x / 2.0 in
+  if half < -1.5 then -half else half
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (requirement
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (primitive_type)))
+    result: (primitive_type)
+    body: (let_expression
+      name: (identifier)
+      value: (binary_expression
+        left: (identifier)
+        right: (float))
+      body: (if_expression
+        condition: (binary_expression
+          left: (identifier)
+          right: (unary_expression
+            operand: (float)))
+        consequence: (unary_expression
+          operand: (identifier))
+        alternative: (identifier)))))
+
+================================================================================
+Text joining with a parenthesized if
+================================================================================
+
+requirement log(n: int) -> text
+  = to_text(n) ++ (if n == 1 then " tile" else " tiles")
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (requirement
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (primitive_type)))
+    result: (primitive_type)
+    body: (binary_expression
+      left: (call
+        function: (identifier)
+        arguments: (arguments
+          (identifier)))
+      right: (parenthesized
+        (if_expression
+          condition: (binary_expression
+            left: (identifier)
+            right: (integer))
+          consequence: (string
+            (string_content))
+          alternative: (string
+            (string_content)))))))

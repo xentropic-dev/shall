@@ -1,0 +1,125 @@
+================================================================================
+Terms
+================================================================================
+
+term Force: f32, 0.0..100.0
+term Name:  text, 1..20 chars
+term Level: int, -5..5
+term Flag: bool
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (term
+    name: (identifier)
+    type: (primitive_type)
+    range: (range
+      low: (float)
+      high: (float)))
+  (term
+    name: (identifier)
+    type: (primitive_type)
+    range: (range
+      low: (integer)
+      high: (integer)))
+  (term
+    name: (identifier)
+    type: (primitive_type)
+    range: (range
+      low: (negative
+        (integer))
+      high: (integer)))
+  (term
+    name: (identifier)
+    type: (primitive_type)))
+
+================================================================================
+Requirement
+================================================================================
+
+-- how far the target goes
+requirement slam_distance(force: Force, mass: f32) -> Tiles
+  = floor(force / mass)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (comment)
+  (requirement
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (type_name
+          (identifier)))
+      (parameter
+        name: (identifier)
+        type: (primitive_type)))
+    result: (type_name
+      (identifier))
+    body: (call
+      function: (identifier)
+      arguments: (arguments
+        (binary_expression
+          left: (identifier)
+          right: (identifier))))))
+
+================================================================================
+Examples
+================================================================================
+
+example greet("world") = "Hello, \"world\"!"
+example greet("") is rejected
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (example
+    requirement: (identifier)
+    arguments: (arguments
+      (string
+        (string_content)))
+    expected: (string
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (string_content)))
+  (example
+    requirement: (identifier)
+    arguments: (arguments
+      (string))
+    expected: (rejected)))
+
+================================================================================
+Property
+================================================================================
+
+property for all a: Mass, b: Mass:
+  a <= b implies f(b) <= f(a)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (property
+    (parameter
+      name: (identifier)
+      type: (type_name
+        (identifier)))
+    (parameter
+      name: (identifier)
+      type: (type_name
+        (identifier)))
+    body: (binary_expression
+      left: (binary_expression
+        left: (identifier)
+        right: (identifier))
+      right: (binary_expression
+        left: (call
+          function: (identifier)
+          arguments: (arguments
+            (identifier)))
+        right: (call
+          function: (identifier)
+          arguments: (arguments
+            (identifier)))))))

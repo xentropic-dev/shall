@@ -1,0 +1,11 @@
+[workspace]
+members = [".", "examples/slam/rust"]
+
+[package]
+name = "shall"
+version = "0.1.0"
+edition = "2021"
+description = "Executable requirements in Markdown, checked against implementations in any language"
+
+[dependencies]
+serde_json = "1"

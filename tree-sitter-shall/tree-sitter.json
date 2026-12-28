@@ -1,0 +1,20 @@
+{
+  "$schema": "https://tree-sitter.github.io/tree-sitter/assets/schemas/config.schema.json",
+  "grammars": [
+    {
+      "name": "shall",
+      "camelcase": "Shall",
+      "title": "Shall",
+      "scope": "source.shall",
+      "file-types": ["shall"],
+      "injection-regex": "^(spec|shall)$",
+      "highlights": "queries/highlights.scm",
+      "locals": "queries/locals.scm"
+    }
+  ],
+  "metadata": {
+    "version": "0.1.0",
+    "license": "MIT",
+    "description": "Shall grammar for tree-sitter: executable requirements in Markdown spec blocks"
+  }
+}
