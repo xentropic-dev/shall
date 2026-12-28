@@ -20,7 +20,7 @@ and puts `shall` in `~/.local/bin`. Check it worked:
 Other ways to run the installer:
 
     # a specific release
-    curl -fsSL https://raw.githubusercontent.com/xentropic-dev/shall/main/install.sh | SHALL_VERSION=v0.1.0 sh
+    curl -fsSL https://raw.githubusercontent.com/xentropic-dev/shall/main/install.sh | SHALL_VERSION=v0.1.1 sh
 
     # a different directory
     curl -fsSL https://raw.githubusercontent.com/xentropic-dev/shall/main/install.sh | SHALL_INSTALL_DIR=~/bin sh
@@ -352,7 +352,7 @@ Highlighting needs tree-sitter highlighting to be on for Markdown.
 
 Set the version in `Cargo.toml`, commit, then push a matching tag:
 
-    git tag v0.1.0 && git push origin v0.1.0
+    git tag v0.1.1 && git push origin v0.1.1
 
 The release workflow runs the tests, builds `shall` for Linux and macOS
 on x86-64 and ARM, and publishes a GitHub release with the archives,

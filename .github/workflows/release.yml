@@ -1,7 +1,11 @@
 # Builds shall for Linux and macOS and publishes a GitHub release.
 #
+# The release is created as soon as the tests pass, and each build adds its
+# archive when it finishes, so one slow or missing runner holds back only
+# its own archive.
+#
 # To release: set the version in Cargo.toml, commit, then
-#     git tag v0.1.0 && git push origin v0.1.0
+#     git tag v0.1.1 && git push origin v0.1.1
 name: Release
 
 on:
@@ -35,11 +39,24 @@ jobs:
       - name: Shall against its own requirements
         run: tests/self_test.sh
 
+  release:
+    name: Publish
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" install.sh --title "$GITHUB_REF_NAME" --generate-notes
+
   build:
     name: Build ${{ matrix.target }}
-    needs: test
+    needs: release
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           # musl gives binaries with no dependency on the system's C library.
@@ -76,25 +93,7 @@ jobs:
             shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
           fi
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: shall-${{ matrix.target }}
-          path: shall-${{ matrix.target }}.tar.gz*
-          if-no-files-found: error
-
-  release:
-    name: Publish
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-
-      - name: Create the release
+      - name: Add the archive to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* install.sh --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release upload "$GITHUB_REF_NAME" shall-${{ matrix.target }}.tar.gz shall-${{ matrix.target }}.tar.gz.sha256 --clobber

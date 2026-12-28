@@ -4,7 +4,7 @@
 #     curl -fsSL https://raw.githubusercontent.com/xentropic-dev/shall/main/install.sh | sh
 #
 # Settings, as environment variables:
-#     SHALL_VERSION       a release tag such as v0.1.0 (default: the latest release)
+#     SHALL_VERSION       a release tag such as v0.1.1 (default: the latest release)
 #     SHALL_INSTALL_DIR   where to put the binary (default: ~/.local/bin)
 #     SHALL_REPO          the GitHub repository (default: xentropic-dev/shall)
 
