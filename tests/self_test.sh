@@ -11,7 +11,10 @@ shall=./target/release/shall
 for spec in docs/reqs/*.req.md; do
     $shall hold "$spec"
     echo
-    $shall match "$spec" -- $shall self
+    # Ten times the usual number of inputs. A mistake in one operator shows
+    # up in a handful of generated trees in ten thousand, which is too few
+    # to count on.
+    $shall match "$spec" --cases 100000 -- $shall self
 done
 
 # Leave the ordinary build in place for whatever runs next.

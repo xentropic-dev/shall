@@ -349,6 +349,13 @@ impl Cx<'_> {
     }
 }
 
+/// The type of a stand-alone expression that uses no requirements or cases,
+/// given the types of the names it may mention.
+pub fn type_of(e: &Expr, env: &mut Vec<(String, Base)>) -> Result<Base, Diag> {
+    let cases = Cases::default();
+    Cx { reqs: &[], cases: &cases }.infer(e, env)
+}
+
 /// Reads the terms: plain ones in order, and ones with cases, which may
 /// refer to each other and to themselves.
 fn read_terms(decls: &[TermDecl], errs: &mut Vec<Diag>) -> (Vec<Type>, Cases) {

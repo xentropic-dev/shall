@@ -256,10 +256,24 @@ The adapters in `examples/rust`, `examples/python` and `examples/go` are
 
 ## Shall checks itself
 
-`docs/reqs` holds requirements for Shall's own parts, starting with the
-tokenizer, and the tool is matched against them like any implementation:
+`docs/reqs` holds requirements for Shall's own parts, and the tool is
+matched against them like any implementation:
 
     tests/self_test.sh
+
+| File | What it pins down |
+|---|---|
+| `tokenizer.req.md` | The tokens a piece of source gives, and the value of each number. |
+| `expressions.req.md` | How an expression is written and read back, its type, and its value. This covers the parser's precedence rules, the type checker and the evaluator. |
+| `markdown.req.md` | What is read out of a page: spec and Python blocks, sections, examples tables, open questions and mentions. |
+
+Not yet covered: terms and whether a value satisfies one, cases and
+`match`, one requirement calling another, how inputs are generated, the
+JSON an implementation is sent, the commands and the language server.
+
+Source text and Markdown that happen to be valid are too rare to hit by
+chance, so those files generate trees and lists of lines, and a
+requirement in each says what text a tree or a line stands for.
 
 Those requirements are written in Python for now:
 

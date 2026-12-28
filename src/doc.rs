@@ -18,7 +18,7 @@ pub struct Doc {
     pub blocks: usize,
     /// The opening and closing fence lines of each spec block.
     pub spec_blocks: Vec<(usize, usize)>,
-    headings: Vec<(usize, String)>,
+    pub headings: Vec<(usize, String)>,
     pub tables: Vec<Table>,
     pub open: Vec<(usize, String)>,
     /// Single identifiers written in backticks in prose.
