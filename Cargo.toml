@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "examples/slam/rust"]
+members = [".", "examples/rust"]
 
 [package]
 name = "shall"

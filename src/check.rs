@@ -4,11 +4,10 @@
 use crate::ast::*;
 use crate::doc::Table;
 use crate::parse::parse_cell;
-use std::collections::HashMap;
 
-pub const BUILTINS: [&str; 13] = [
-    "floor", "ceil", "trunc", "to_f32", "to_text", "min", "max", "abs", "sqrt", "len", "starts_with",
-    "ends_with", "contains",
+pub const BUILTINS: [&str; 15] = [
+    "floor", "ceil", "trunc", "to_f32", "to_text", "min", "max", "abs", "sqrt", "len", "at", "char_at",
+    "starts_with", "ends_with", "contains",
 ];
 
 pub struct Req {
@@ -17,6 +16,8 @@ pub struct Req {
     pub ret: Type,
     pub body: Expr,
     pub line: usize,
+    /// Written with `define`: usable in the spec, not asked of implementations.
+    pub helper: bool,
 }
 
 pub struct Example {
@@ -55,7 +56,9 @@ fn builtin_sig(name: &str, args: &[Base]) -> Option<Result<Base, String>> {
         ("min" | "max", [F32, F32]) => Ok(F32),
         ("abs", [Int]) => Ok(Int),
         ("abs" | "sqrt", [F32]) => Ok(F32),
-        ("len", [Text]) => Ok(Int),
+        ("len", [Text | List(_)]) => Ok(Int),
+        ("at", [List(elem), Int]) => Ok(elem.base()),
+        ("char_at", [Text, Int]) => Ok(Text),
         ("starts_with" | "ends_with" | "contains", [Text, Text]) => Ok(Bool),
         (n, _) if BUILTINS.contains(&n) => {
             let given: Vec<String> = args.iter().map(|b| b.to_string()).collect();
@@ -65,19 +68,62 @@ fn builtin_sig(name: &str, args: &[Base]) -> Option<Result<Base, String>> {
     })
 }
 
-fn term_type(t: &TermDecl) -> Result<Type, Diag> {
-    let Some(base) = Base::from_name(&t.base) else {
-        return Err(Diag::new(
-            t.line,
-            format!("term `{}` must be an int, f32, text or bool, not `{}`", t.name, t.base),
-        ));
+/// Turns a written type into a Type: a base type, a term, or `list of` either.
+fn resolve_type(terms: &[Type], name: &str, line: usize) -> Result<Type, Diag> {
+    if let Some(inner) = name.strip_prefix("list of ") {
+        let elem = resolve_type(terms, inner, line)?;
+        let Some(kind) = elem.base.scalar() else {
+            return Err(Diag::new(line, "a list cannot hold lists"));
+        };
+        return Ok(Type {
+            name: name.to_string(),
+            base: Base::List(kind),
+            lo: None,
+            hi: None,
+            line: 0,
+            elem: Some(Box::new(elem)),
+            alphabet: None,
+        });
+    }
+    if let Some(base) = Base::from_name(name) {
+        return Ok(Type::plain(base));
+    }
+    terms
+        .iter()
+        .find(|t| t.name == name)
+        .cloned()
+        .ok_or_else(|| Diag::new(line, format!("unknown type `{name}`; declare it with `term {name}: ...` first")))
+}
+
+fn term_type(t: &TermDecl, terms: &[Type]) -> Result<Type, Diag> {
+    let mut ty = if t.base.starts_with("list of ") {
+        resolve_type(terms, &t.base, t.line)?
+    } else {
+        match Base::from_name(&t.base) {
+            Some(base) => Type::plain(base),
+            None => {
+                return Err(Diag::new(
+                    t.line,
+                    format!("term `{}` must be an int, f32, text, bool or list, not `{}`", t.name, t.base),
+                ))
+            }
+        }
     };
-    let mut ty = Type { name: t.name.clone(), base, lo: None, hi: None, line: t.line };
+    ty.name = t.name.clone();
+    ty.line = t.line;
+
+    if let Some(allowed) = &t.alphabet {
+        if ty.base != Base::Text || allowed.is_empty() {
+            return Err(Diag::new(t.line, format!("only a text term can list its allowed characters, and `{}` must list at least one", t.name)));
+        }
+        ty.alphabet = Some(allowed.clone());
+    }
+
     let Some((lo, hi)) = &t.range else { return Ok(ty) };
-    let ok = match (base, lo, hi) {
+    let ok = match (ty.base, lo, hi) {
         (Base::Int, Value::Int(l), Value::Int(h)) => l <= h,
         (Base::F32, Value::F32(l), Value::F32(h)) => l <= h,
-        (Base::Text, Value::Int(l), Value::Int(h)) => 0 <= *l && l <= h,
+        (Base::Text | Base::List(_), Value::Int(l), Value::Int(h)) => 0 <= *l && l <= h,
         (Base::F32, _, _) => {
             return Err(Diag::new(
                 t.line,
@@ -140,6 +186,22 @@ impl Cx<'_> {
                 }
                 Ok(req.ret.base)
             }
+            Kind::List(items) => {
+                let Some(first) = items.first() else {
+                    return Err(err("an empty list cannot be written as `[]` yet".to_string()));
+                };
+                let base = self.infer(first, env)?;
+                let Some(elem) = base.scalar() else {
+                    return Err(err("a list cannot hold lists".to_string()));
+                };
+                for item in &items[1..] {
+                    let other = self.infer(item, env)?;
+                    if other != base {
+                        return Err(err(format!("every item of a list must be the same type, found {base} and {other}")));
+                    }
+                }
+                Ok(Base::List(elem))
+            }
             Kind::Neg(inner) => match self.infer(inner, env)? {
                 b @ (Base::Int | Base::F32) => Ok(b),
                 b => Err(err(format!("cannot negate {b}"))),
@@ -163,11 +225,20 @@ impl Cx<'_> {
                     Op::Add | Op::Sub | Op::Mul | Op::Div => {
                         if a == b && matches!(a, Base::Int | Base::F32) { Ok(a) } else { Err(mismatch()) }
                     }
-                    Op::Concat => {
-                        if a == Base::Text && b == Base::Text {
-                            Ok(Base::Text)
+                    Op::Rem => {
+                        if a == Base::Int && b == Base::Int {
+                            Ok(Base::Int)
                         } else {
-                            Err(err(format!("`++` joins two texts, found {a} and {b}; convert an int with to_text")))
+                            Err(err(format!("`%` needs two ints, found {a} and {b}")))
+                        }
+                    }
+                    Op::Concat => {
+                        if a == b && matches!(a, Base::Text | Base::List(_)) {
+                            Ok(a)
+                        } else {
+                            Err(err(format!(
+                                "`++` joins two texts or two lists of the same kind, found {a} and {b}; convert an int with to_text"
+                            )))
                         }
                     }
                     Op::Eq | Op::Ne => {
@@ -203,77 +274,6 @@ impl Cx<'_> {
                 env.pop();
                 out
             }
-        }
-    }
-}
-
-fn calls(e: &Expr, out: &mut Vec<String>) {
-    match &e.kind {
-        Kind::Lit(_) | Kind::Var(_) => {}
-        Kind::Call(name, args) => {
-            out.push(name.clone());
-            args.iter().for_each(|a| calls(a, out));
-        }
-        Kind::Neg(a) | Kind::Not(a) => calls(a, out),
-        Kind::Bin(_, a, b) | Kind::Let(_, a, b) => {
-            calls(a, out);
-            calls(b, out);
-        }
-        Kind::If(a, b, c) => {
-            calls(a, out);
-            calls(b, out);
-            calls(c, out);
-        }
-    }
-}
-
-/// Requirements may not refer to themselves, directly or through each other.
-/// With no loops either, that guarantees every requirement finishes.
-fn find_cycles(reqs: &[Req], errs: &mut Vec<Diag>) {
-    let graph: HashMap<&str, Vec<String>> = reqs
-        .iter()
-        .map(|r| {
-            let mut out = Vec::new();
-            calls(&r.body, &mut out);
-            (r.name.as_str(), out)
-        })
-        .collect();
-
-    fn visit<'a>(
-        name: &'a str,
-        graph: &'a HashMap<&str, Vec<String>>,
-        done: &mut Vec<&'a str>,
-        path: &mut Vec<&'a str>,
-    ) -> Option<Vec<String>> {
-        if let Some(at) = path.iter().position(|p| *p == name) {
-            let mut cycle: Vec<String> = path[at..].iter().map(|s| s.to_string()).collect();
-            cycle.push(name.to_string());
-            return Some(cycle);
-        }
-        if done.contains(&name) {
-            return None;
-        }
-        path.push(name);
-        for next in graph.get(name).into_iter().flatten() {
-            if graph.contains_key(next.as_str()) {
-                if let Some(cycle) = visit(next, graph, done, path) {
-                    return Some(cycle);
-                }
-            }
-        }
-        path.pop();
-        done.push(name);
-        None
-    }
-
-    let mut done = Vec::new();
-    for r in reqs {
-        if let Some(cycle) = visit(&r.name, &graph, &mut done, &mut Vec::new()) {
-            errs.push(Diag::new(
-                r.line,
-                format!("requirements may not be recursive, but {} refers back to itself", cycle.join(" → ")),
-            ));
-            return;
         }
     }
 }
@@ -351,19 +351,12 @@ pub fn check(spec: Spec, tables: &[Table]) -> Result<Model, Vec<Diag>> {
             errs.push(Diag::new(t.line, format!("`{}` is already defined", t.name)));
             continue;
         }
-        match term_type(t) {
+        match term_type(t, &terms) {
             Ok(ty) => terms.push(ty),
             Err(d) => errs.push(d),
         }
     }
-    let resolve = |name: &str, line: usize| -> Result<Type, Diag> {
-        if let Some(base) = Base::from_name(name) {
-            return Ok(Type::plain(base));
-        }
-        terms.iter().find(|t| t.name == name).cloned().ok_or_else(|| {
-            Diag::new(line, format!("unknown type `{name}`; declare it with `term {name}: ...`"))
-        })
-    };
+    let resolve = |name: &str, line: usize| resolve_type(&terms, name, line);
     let resolve_all = |names: &[(String, String)], line: usize, errs: &mut Vec<Diag>| {
         let mut out = Vec::new();
         let mut ok = true;
@@ -396,7 +389,9 @@ pub fn check(spec: Spec, tables: &[Table]) -> Result<Model, Vec<Diag>> {
         let params = resolve_all(&r.params, r.line, &mut errs);
         let ret = resolve(&r.ret, r.line);
         match (params, ret) {
-            (Some(params), Ok(ret)) => reqs.push(Req { name: r.name, params, ret, body: r.body, line: r.line }),
+            (Some(params), Ok(ret)) => {
+                reqs.push(Req { name: r.name, params, ret, body: r.body, line: r.line, helper: r.helper })
+            }
             (_, Err(d)) => errs.push(d),
             _ => {}
         }
@@ -414,7 +409,6 @@ pub fn check(spec: Spec, tables: &[Table]) -> Result<Model, Vec<Diag>> {
             Err(d) => errs.push(d),
         }
     }
-    find_cycles(&reqs, &mut errs);
 
     let mut decls = spec.examples;
     for t in tables {

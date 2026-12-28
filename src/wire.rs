@@ -3,6 +3,7 @@
 
 use crate::ast::{Base, Value};
 use serde_json::{json, Value as Json};
+use std::rc::Rc;
 
 pub fn to_json(v: &Value) -> Json {
     match v {
@@ -10,6 +11,7 @@ pub fn to_json(v: &Value) -> Json {
         Value::F32(x) => json!({ "f32": format!("0x{:08x}", x.to_bits()) }),
         Value::Text(s) => json!(s),
         Value::Bool(b) => json!(b),
+        Value::List(_, items) => Json::Array(items.iter().map(to_json).collect()),
     }
 }
 
@@ -27,5 +29,10 @@ pub fn from_json(base: Base, j: &Json) -> Result<Value, String> {
         }
         Base::Text => j.as_str().map(|s| Value::Text(s.to_string())).ok_or_else(|| format!("{j}, which is not text")),
         Base::Bool => j.as_bool().map(Value::Bool).ok_or_else(|| format!("{j}, which is not a bool")),
+        Base::List(elem) => {
+            let items = j.as_array().ok_or_else(|| format!("{j}, which is not a list"))?;
+            let values: Result<Vec<Value>, String> = items.iter().map(|item| from_json(elem.base(), item)).collect();
+            Ok(Value::List(elem, Rc::new(values?)))
+        }
     }
 }

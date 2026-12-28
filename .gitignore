@@ -1,5 +1,5 @@
 /target
-/examples/slam/go/slam-go
+/examples/go/examples-go
 __pycache__/
 /editors/nvim/parser/
 /tree-sitter-shall/build/

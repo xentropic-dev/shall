@@ -1,13 +1,16 @@
 // Adapter: reads one case per line on stdin, answers on stdout.
+// It serves every example, so the same binary matches any of the specs.
 package main
 
 import (
 	"bufio"
 	"encoding/json"
-	"math"
+	"errors"
 	"os"
-	"strconv"
 )
+
+// ErrRejected marks an input that breaks one of the spec's terms.
+var ErrRejected = errors.New("rejected")
 
 type request struct {
 	ID          int64             `json:"id"`
@@ -15,34 +18,12 @@ type request struct {
 	Args        []json.RawMessage `json:"args"`
 }
 
-func f32Arg(raw json.RawMessage) float32 {
-	var wrapped struct {
-		F32 string `json:"f32"`
-	}
-	if err := json.Unmarshal(raw, &wrapped); err != nil {
+func decode[T any](raw json.RawMessage) T {
+	var value T
+	if err := json.Unmarshal(raw, &value); err != nil {
 		panic(err)
 	}
-	bits, err := strconv.ParseUint(wrapped.F32[2:], 16, 32)
-	if err != nil {
-		panic(err)
-	}
-	return math.Float32frombits(uint32(bits))
-}
-
-func intArg(raw json.RawMessage) int64 {
-	var n int64
-	if err := json.Unmarshal(raw, &n); err != nil {
-		panic(err)
-	}
-	return n
-}
-
-func textArg(raw json.RawMessage) string {
-	var s string
-	if err := json.Unmarshal(raw, &s); err != nil {
-		panic(err)
-	}
-	return s
+	return value
 }
 
 func main() {
@@ -58,17 +39,23 @@ func main() {
 			panic(err)
 		}
 		a := r.Args
+		integer := func(i int) int64 { return decode[int64](a[i]) }
+
 		var result any
 		var err error
 		switch r.Requirement {
-		case "slam_distance":
-			result, err = SlamDistance(f32Arg(a[0]), f32Arg(a[1]))
-		case "tiles_travelled":
-			result, err = TilesTravelled(f32Arg(a[0]), f32Arg(a[1]), intArg(a[2]))
-		case "impact_damage":
-			result, err = ImpactDamage(f32Arg(a[0]), f32Arg(a[1]), intArg(a[2]))
-		case "combat_log":
-			result, err = CombatLog(textArg(a[0]), intArg(a[1]))
+		case "fizzbuzz":
+			result, err = FizzBuzz(integer(0))
+		case "leap_year":
+			result, err = LeapYear(integer(0))
+		case "days_in_month":
+			result, err = DaysInMonth(integer(0), integer(1))
+		case "fibonacci":
+			result, err = Fibonacci(integer(0))
+		case "roman":
+			result, err = Roman(integer(0))
+		case "shortest_path":
+			result, err = ShortestPath(decode[[]string](a[0]), integer(1), integer(2), integer(3), integer(4))
 		default:
 			enc.Encode(map[string]any{"id": r.ID, "error": "unknown requirement " + r.Requirement})
 			continue

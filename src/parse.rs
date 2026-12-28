@@ -4,8 +4,8 @@
 use crate::ast::*;
 use crate::lex::{lex, Tok, Token};
 
-const RESERVED: [&str; 17] = [
-    "term", "requirement", "example", "property", "for", "all", "if", "then", "else", "let", "in",
+const RESERVED: [&str; 18] = [
+    "term", "requirement", "define", "example", "property", "for", "all", "if", "then", "else", "let", "in",
     "and", "or", "not", "implies", "is", "rejected",
 ];
 
@@ -27,16 +27,17 @@ pub fn parse_spec(src: &str) -> R<Spec> {
     let mut spec = Spec::default();
     while *p.peek() != Tok::Eof {
         let line = p.line();
-        let word = p.ident("`term`, `requirement`, `example` or `property`")?;
+        let word = p.ident("`term`, `requirement`, `define`, `example` or `property`")?;
         match word.as_str() {
             "term" => spec.terms.push(p.term(line)?),
-            "requirement" => spec.reqs.push(p.requirement(line)?),
+            "requirement" => spec.reqs.push(p.requirement(line, false)?),
+            "define" => spec.reqs.push(p.requirement(line, true)?),
             "example" => spec.examples.push(p.example(line)?),
             "property" => spec.props.push(p.property(line)?),
             other => {
                 return Err(Diag::new(
                     line,
-                    format!("expected `term`, `requirement`, `example` or `property`, found `{other}`"),
+                    format!("expected `term`, `requirement`, `define`, `example` or `property`, found `{other}`"),
                 ))
             }
         }
@@ -131,20 +132,42 @@ impl Parser {
     }
 
     // term Force: f32, 0.0..100.0
-    // term Name: text, 1..20 chars
+    // term Row: text, 6..6 chars of ".#"
+    // term Grid: list of Row, 1..6 items
     fn term(&mut self, line: usize) -> R<TermDecl> {
         let name = self.name("a term name")?;
         self.sym(":")?;
-        let base = self.ident("a type: int, f32, text or bool")?;
+        let base = self.type_ref("a type: int, f32, text, bool or a list")?;
         let mut range = None;
         if self.eat_sym(",") {
             let lo = self.bound()?;
             self.sym("..")?;
             let hi = self.bound()?;
-            self.eat_word("chars");
+            if !self.eat_word("chars") {
+                self.eat_word("items");
+            }
             range = Some((lo, hi));
         }
-        Ok(TermDecl { name, base, range, line })
+        let mut alphabet = None;
+        if self.eat_word("of") {
+            let Tok::Str(allowed) = self.peek().clone() else {
+                return self.fail("the allowed characters, in quotes");
+            };
+            self.i += 1;
+            alphabet = Some(allowed);
+        }
+        Ok(TermDecl { name, base, range, alphabet, line })
+    }
+
+    /// A type name, or `list of NAME`.
+    fn type_ref(&mut self, wanted: &str) -> R<String> {
+        let name = self.ident(wanted)?;
+        if name == "list" && matches!(self.peek(), Tok::Ident(s) if s == "of") {
+            self.i += 1;
+            let inner = self.ident("the type of the list's items")?;
+            return Ok(format!("list of {inner}"));
+        }
+        Ok(name)
     }
 
     fn bound(&mut self) -> R<Value> {
@@ -163,7 +186,7 @@ impl Parser {
         loop {
             let n = self.name(what)?;
             self.sym(":")?;
-            let t = self.ident("a type or term name")?;
+            let t = self.type_ref("a type or term name")?;
             out.push((n, t));
             if !self.eat_sym(",") {
                 return Ok(out);
@@ -172,16 +195,16 @@ impl Parser {
     }
 
     // requirement slam_distance(force: Force, mass: Mass) -> Tiles = floor(force / mass)
-    fn requirement(&mut self, line: usize) -> R<ReqDecl> {
+    fn requirement(&mut self, line: usize, helper: bool) -> R<ReqDecl> {
         let name = self.name("a requirement name")?;
         self.sym("(")?;
         let params = if *self.peek() == Tok::Sym(")") { Vec::new() } else { self.typed_names("a parameter name")? };
         self.sym(")")?;
         self.sym("->")?;
-        let ret = self.ident("a result type")?;
+        let ret = self.type_ref("a result type")?;
         self.sym("=")?;
         let body = self.expr()?;
-        Ok(ReqDecl { name, params, ret, body, line })
+        Ok(ReqDecl { name, params, ret, body, line, helper })
     }
 
     // example greet("world") = "Hello, world!"
@@ -263,6 +286,7 @@ impl Parser {
             Tok::Sym("-") => (Op::Sub, 7, false),
             Tok::Sym("*") => (Op::Mul, 8, false),
             Tok::Sym("/") => (Op::Div, 8, false),
+            Tok::Sym("%") => (Op::Rem, 8, false),
             _ => return None,
         })
     }
@@ -311,6 +335,17 @@ impl Parser {
                 let e = self.expr()?;
                 self.sym(")")?;
                 return Ok(e);
+            }
+            Tok::Sym("[") => {
+                self.i += 1;
+                let mut items = Vec::new();
+                while !self.eat_sym("]") {
+                    if !items.is_empty() {
+                        self.sym(",")?;
+                    }
+                    items.push(self.expr()?);
+                }
+                return Ok(Expr { kind: Kind::List(items), line });
             }
             Tok::Ident(s) if s == "true" => Kind::Lit(Value::Bool(true)),
             Tok::Ident(s) if s == "false" => Kind::Lit(Value::Bool(false)),

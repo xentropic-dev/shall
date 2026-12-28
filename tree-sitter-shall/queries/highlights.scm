@@ -7,6 +7,7 @@
 [
   "term"
   "requirement"
+  "define"
   "example"
   "property"
   "for"
@@ -14,7 +15,10 @@
   "let"
   "in"
   "is"
+  "list"
+  "of"
   "chars"
+  "items"
 ] @keyword
 
 [
@@ -35,6 +39,7 @@
   "-"
   "*"
   "/"
+  "%"
   "++"
   "=="
   "!="
@@ -50,6 +55,8 @@
 [
   "("
   ")"
+  "["
+  "]"
 ] @punctuation.bracket
 
 [
@@ -62,17 +69,18 @@
 (term name: (identifier) @type.definition)
 
 (requirement name: (identifier) @function)
+(definition name: (identifier) @function)
 (example requirement: (identifier) @function.call)
 
 ((call function: (identifier) @function.builtin)
   (#any-of? @function.builtin
     "floor" "ceil" "trunc" "to_f32" "to_text" "min" "max" "abs" "sqrt" "len"
-    "starts_with" "ends_with" "contains"))
+    "at" "char_at" "starts_with" "ends_with" "contains"))
 
 ((call function: (identifier) @function.call)
   (#not-any-of? @function.call
     "floor" "ceil" "trunc" "to_f32" "to_text" "min" "max" "abs" "sqrt" "len"
-    "starts_with" "ends_with" "contains"))
+    "at" "char_at" "starts_with" "ends_with" "contains"))
 
 (parameter name: (identifier) @variable.parameter)
 (let_expression name: (identifier) @variable)

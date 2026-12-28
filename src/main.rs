@@ -18,6 +18,7 @@ use std::collections::HashSet;
 use std::fmt;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 const USAGE: &str = "\
 shall: executable requirements in Markdown
@@ -29,13 +30,20 @@ shall: executable requirements in Markdown
   shall lsp                              run as a language server on stdin/stdout
 
 Options for hold and match:
-  --cases N      generated inputs per requirement and property (default 10000)
+  --cases N      generated inputs per requirement and property (default: up
+                 to 10000, stopping early after a few seconds on a slow spec)
   --seed N       repeat an earlier run exactly
   --only NAME    match a single requirement
 
 `check`, `verify`, `eval` and `open` are accepted for hold, match, give and decide.";
 
 fn main() {
+    // Requirements may recurse deeply, so run on a thread with a large stack.
+    let worker = std::thread::Builder::new().stack_size(512 << 20).spawn(run).expect("a thread");
+    std::process::exit(worker.join().unwrap_or(101));
+}
+
+fn run() -> i32 {
     // Output piped into something like `head` may be cut short; stop quietly.
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -45,7 +53,7 @@ fn main() {
         default_hook(info);
     }));
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let code = match args.first().map(|s| s.as_str()) {
+    match args.first().map(|s| s.as_str()) {
         Some("hold" | "check") => hold(&args[1..]),
         Some("match" | "verify") => matching(&args[1..]),
         Some("give" | "eval") => give(&args[1..]),
@@ -63,8 +71,7 @@ fn main() {
             eprintln!("{USAGE}");
             2
         }
-    };
-    std::process::exit(code);
+    }
 }
 
 // ---------------------------------------------------------------- options
@@ -72,13 +79,15 @@ fn main() {
 struct Opts {
     file: String,
     cases: usize,
+    /// Whether --cases was given. If so, every case runs however long it takes.
+    exact: bool,
     seed: u64,
     only: Option<String>,
     command: Vec<String>,
 }
 
 fn opts(args: &[String]) -> Result<Opts, String> {
-    let mut o = Opts { file: String::new(), cases: 10_000, seed: 0, only: None, command: Vec::new() };
+    let mut o = Opts { file: String::new(), cases: 10_000, exact: false, seed: 0, only: None, command: Vec::new() };
     let mut seed = None;
     let mut files = Vec::new();
     let mut i = 0;
@@ -94,7 +103,8 @@ fn opts(args: &[String]) -> Result<Opts, String> {
                 break;
             }
             "--cases" => {
-                o.cases = value("--cases")?.replace([',', '_'], "").parse().map_err(|_| "--cases needs a number")?
+                o.cases = value("--cases")?.replace([',', '_'], "").parse().map_err(|_| "--cases needs a number")?;
+                o.exact = true;
             }
             "--seed" => seed = Some(value("--seed")?.parse().map_err(|_| "--seed needs a number")?),
             "--only" => o.only = Some(value("--only")?),
@@ -123,7 +133,7 @@ struct Loaded {
 fn let_names(e: &Expr, out: &mut HashSet<String>) {
     match &e.kind {
         Kind::Lit(_) | Kind::Var(_) => {}
-        Kind::Call(_, args) => args.iter().for_each(|a| let_names(a, out)),
+        Kind::Call(_, args) | Kind::List(args) => args.iter().for_each(|a| let_names(a, out)),
         Kind::Neg(a) | Kind::Not(a) => let_names(a, out),
         Kind::Bin(_, a, b) => {
             let_names(a, out);
@@ -145,7 +155,7 @@ fn let_names(e: &Expr, out: &mut HashSet<String>) {
 /// Everything prose is allowed to mention in backticks.
 fn known_names(m: &Model) -> HashSet<String> {
     let mut known: HashSet<String> = HashSet::new();
-    known.extend(["int", "f32", "text", "bool", "spec", "result"].map(String::from));
+    known.extend(["int", "f32", "text", "bool", "list", "of", "items", "spec", "result"].map(String::from));
     known.extend(check::BUILTINS.map(String::from));
     known.extend(m.terms.iter().map(|t| t.name.clone()));
     for r in &m.reqs {
@@ -301,11 +311,37 @@ fn inputs(types: &[&Type], cases: usize, rng: &mut Rng) -> (Vec<Vec<Value>>, boo
     }
 }
 
-fn coverage(n: usize, every: bool) -> String {
+/// How long one check may spend on generated inputs before settling for
+/// those it has tried. Checks that try every possible input always finish.
+pub const HOLD_LIMIT: Duration = Duration::from_secs(2);
+const MATCH_LIMIT: Duration = Duration::from_secs(5);
+
+/// Runs `check` on each input until one fails or the time runs out.
+/// Returns how many were tried and the first failure.
+pub fn sweep(
+    all: &[Vec<Value>],
+    limit: Option<Duration>,
+    mut check: impl FnMut(&[Value]) -> Option<String>,
+) -> (usize, Option<String>) {
+    let start = Instant::now();
+    for (i, vals) in all.iter().enumerate() {
+        if let Some(why) = check(vals) {
+            return (i + 1, Some(why));
+        }
+        if limit.is_some_and(|l| i % 8 == 7 && start.elapsed() > l) {
+            return (i + 1, None);
+        }
+    }
+    (all.len(), None)
+}
+
+fn coverage(tried: usize, of: usize, every: bool) -> String {
     if every {
-        format!("all {} possible inputs", count(n))
+        format!("all {} possible inputs", count(tried))
+    } else if tried < of {
+        format!("{} generated inputs (stopped at the time limit; --cases N runs exactly N)", count(tried))
     } else {
-        format!("{} generated inputs", count(n))
+        format!("{} generated inputs", count(tried))
     }
 }
 
@@ -321,15 +357,16 @@ fn hold(args: &[String]) -> i32 {
     };
     let Some(l) = load(&o.file) else { return 1 };
     let m = &l.model;
-    let it = Interp { model: m };
+    let it = Interp::new(m);
     let mut rng = Rng::new(o.seed);
     let mut problems = 0;
 
     println!(
-        "{}: {}, {}, {}, {}",
+        "{}: {}, {}, {}, {}, {}",
         o.file,
         noun(m.terms.len(), "term", "terms"),
-        noun(m.reqs.len(), "requirement", "requirements"),
+        noun(m.reqs.iter().filter(|r| !r.helper).count(), "requirement", "requirements"),
+        noun(m.reqs.iter().filter(|r| r.helper).count(), "definition", "definitions"),
         noun(m.props.len(), "property", "properties"),
         noun(m.examples.len(), "example", "examples")
     );
@@ -373,22 +410,21 @@ fn hold(args: &[String]) -> i32 {
             let names: Vec<&str> = p.vars.iter().map(|(n, _)| n.as_str()).collect();
             let label = format!("{} (line {})", l.doc.section(p.line), p.line);
             let (all, every) = inputs(&types, o.cases, &mut rng);
-            let mut failure = None;
-            for vals in &all {
-                let mut env = p.vars.iter().map(|(n, _)| n.clone()).zip(vals.iter().cloned()).collect();
+            let limit = (!every && !o.exact).then_some(HOLD_LIMIT);
+            let (tried, failure) = sweep(&all, limit, |vals| {
+                let mut env = p.vars.iter().map(|(n, _)| n.as_str()).zip(vals.iter().cloned()).collect();
                 match it.eval(&p.body, &mut env) {
-                    Ok(Value::Bool(true)) => continue,
-                    Ok(_) => failure = Some(format!("fails for {}", bindings(&names, vals))),
+                    Ok(Value::Bool(true)) => None,
+                    Ok(_) => Some(format!("fails for {}", bindings(&names, vals))),
                     Err(Stop::Fault { line, msg }) => {
-                        failure = Some(format!("cannot be computed for {}: {msg} (line {line})", bindings(&names, vals)))
+                        Some(format!("cannot be computed for {}: {msg} (line {line})", bindings(&names, vals)))
                     }
-                    Err(Stop::Rejected(msg)) => failure = Some(msg),
+                    Err(Stop::Rejected(msg)) => Some(msg),
                 }
-                break;
-            }
+            });
             match failure {
-                None if every => println!("  ✓ {label}: proved by checking {}", coverage(all.len(), true)),
-                None => println!("  ✓ {label}: holds for {}", coverage(all.len(), false)),
+                None if every => println!("  ✓ {label}: proved by checking {}", coverage(tried, all.len(), true)),
+                None => println!("  ✓ {label}: holds for {}", coverage(tried, all.len(), false)),
                 Some(why) => {
                     problems += 1;
                     println!("  ✗ {label}: {why}");
@@ -397,16 +433,16 @@ fn hold(args: &[String]) -> i32 {
         }
     }
 
-    println!("\nRequirements");
+    println!("\nRequirements and definitions");
     for req in &m.reqs {
         let types: Vec<&Type> = req.params.iter().map(|(_, t)| t).collect();
         let (all, every) = inputs(&types, o.cases, &mut rng);
-        let failure = all.iter().find_map(|vals| match outcome(&it, req, vals) {
-            Ok(_) => None,
-            Err(why) => Some(format!("{}: {why}", show_call(req, vals))),
+        let limit = (!every && !o.exact).then_some(HOLD_LIMIT);
+        let (tried, failure) = sweep(&all, limit, |vals| {
+            outcome(&it, req, vals).err().map(|why| format!("{}: {why}", show_call(req, vals)))
         });
         match failure {
-            None => println!("  ✓ {}: gives an answer for {}", req.name, coverage(all.len(), every)),
+            None => println!("  ✓ {}: gives an answer for {}", req.name, coverage(tried, all.len(), every)),
             Some(why) => {
                 problems += 1;
                 println!("  ✗ {why}");
@@ -474,11 +510,11 @@ fn matching(args: &[String]) -> i32 {
         return 1;
     }
     let m = &l.model;
-    let it = Interp { model: m };
+    let it = Interp::new(m);
     let mut rng = Rng::new(o.seed);
 
     if let Some(only) = &o.only {
-        if m.find(only).is_none() {
+        if !m.find(only).is_some_and(|r| !r.helper) {
             eprintln!("{}: there is no requirement called `{only}`", o.file);
             return 2;
         }
@@ -488,7 +524,8 @@ fn matching(args: &[String]) -> i32 {
     let mut cases: Vec<Case> = Vec::new();
     let mut every = vec![false; m.reqs.len()];
     for (idx, req) in m.reqs.iter().enumerate() {
-        if o.only.as_ref().is_some_and(|only| *only != req.name) {
+        // Definitions are the spec's own vocabulary; implementations are not asked for them.
+        if req.helper || o.only.as_ref().is_some_and(|only| *only != req.name) {
             continue;
         }
         let types: Vec<&Type> = req.params.iter().map(|(_, t)| t).collect();
@@ -530,7 +567,15 @@ fn matching(args: &[String]) -> i32 {
                 }
             }
         }
+        // Working out the expected answers is the slow part for a spec that
+        // searches. Unless --cases was given, stop adding generated cases
+        // once this requirement has used its share of time.
+        let started = Instant::now();
+        let limited = !every[idx] && !o.exact;
         for vals in all {
+            if limited && started.elapsed() > MATCH_LIMIT {
+                break;
+            }
             match outcome(&it, req, &vals) {
                 Ok(want) => cases.push(Case { req: idx, args: vals, want }),
                 Err(why) => {
@@ -671,6 +716,16 @@ fn give(args: &[String]) -> i32 {
             Base::F32 => text.parse().ok().filter(|x: &f32| x.is_finite()).map(Value::F32),
             Base::Text => Some(Value::Text(text.clone())),
             Base::Bool => text.parse().ok().map(Value::Bool),
+            // A list is written as JSON, for example '["..#", "..."]' or '[1, 2, 3]'.
+            Base::List(elem) => serde_json::from_str::<Json>(text).ok().and_then(|j| {
+                let items = j.as_array()?.iter().map(|item| match elem {
+                    Elem::Int => item.as_i64().map(Value::Int),
+                    Elem::F32 => item.as_f64().map(|x| Value::F32(x as f32)),
+                    Elem::Text => item.as_str().map(|s| Value::Text(s.to_string())),
+                    Elem::Bool => item.as_bool().map(Value::Bool),
+                });
+                Some(Value::List(elem, std::rc::Rc::new(items.collect::<Option<Vec<Value>>>()?)))
+            }),
         };
         match parsed {
             Some(v) => vals.push(v),
@@ -680,7 +735,7 @@ fn give(args: &[String]) -> i32 {
             }
         }
     }
-    match (Interp { model: &l.model }).invoke(req, &vals) {
+    match Interp::new(&l.model).invoke(req, &vals) {
         Ok(v) => {
             println!("{v}");
             0

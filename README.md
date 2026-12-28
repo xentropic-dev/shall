@@ -52,16 +52,17 @@ A requirements file is ordinary Markdown. Fenced blocks tagged `spec` hold
 the requirements as small pure functions; everything else is prose.
 
 ````markdown
-## Distance
+# Fibonacci
 
-The target is thrown a whole number of tiles, rounded down.
+The Fibonacci sequence starts 0, 1, and every later number is the sum of
+the two before it.
 
 ```spec
-term Force: f32, 0.0..100.0
-term Mass:  f32, 0.5..50.0
+term Index: int, 0..90
 
-requirement slam_distance(force: Force, mass: Mass) -> int
-  = floor(force / mass)
+requirement fibonacci(n: Index) -> int
+  = if n < 2 then n
+    else fibonacci(n - 1) + fibonacci(n - 2)
 ```
 ````
 
@@ -70,18 +71,35 @@ any input itself. To check an implementation it invents inputs, computes
 each expected answer from the spec, asks the implementation the same
 question and compares. Nobody writes expected values by hand.
 
-## Try it
+The spec is written to be obviously right, not fast. The implementation
+can be as clever as it likes, in any language, as long as the answers
+agree.
 
-    examples/slam/run.sh
+## Examples
 
-This needs Rust, Go and Python 3. It checks the example spec, then matches
-a Rust, a Python and a Go implementation against it. Last, it runs a
-second Python version that uses ordinary 64-bit floats, which fails:
+Five specs in `examples`, each implemented in Rust, Python and Go:
 
-    ✗ slam_distance    9,968 of 10,005 match
-        slam_distance(force=48.729107, mass=8.121518)
-          expected  6
-          got       5
+| Spec | What it shows |
+|---|---|
+| `fizzbuzz.req.md` | The smallest useful spec. All 100 valid inputs are tried, so a pass is a proof. |
+| `leap_year.req.md` | One requirement built on another, and properties proved over every year and month. |
+| `fibonacci.req.md` | A recursive spec matched by iterative implementations. |
+| `roman.req.md` | A helper written with `define`, which implementations do not have to provide. |
+| `shortest_path.req.md` | Lists and a grid. The spec tries every route; the implementations use A*. |
+
+Run them all:
+
+    examples/run.sh
+
+This needs Rust, Go and Python 3. It checks each spec, then matches the
+three implementations against it. Last, it runs a Fibonacci written with
+Binet's closed-form formula in floating point, which looks right and
+fails from the 71st number on:
+
+    ✗ fibonacci  82 of 103 match (every valid input)
+        fibonacci(n=71)
+          expected  308061521170129
+          got       308061521170130
 
 ## Commands
 
@@ -93,9 +111,11 @@ second Python version that uses ordinary 64-bit floats, which fails:
 | `shall decide FILE` | Lists the open questions. |
 | `shall lsp` | Runs as a language server on standard input and output. |
 
-`hold` and `match` take `--cases N` (generated inputs per requirement,
-default 10,000) and `--seed N` (repeat an earlier run exactly). `match`
-also takes `--only NAME`. Without `--seed` every run uses fresh inputs,
+`hold` and `match` take `--cases N` (generated inputs per requirement)
+and `--seed N` (repeat an earlier run exactly). `match` also takes
+`--only NAME`. By default each check tries up to 10,000 generated inputs
+and stops early after a few seconds if the spec is slow to run; with
+`--cases N` it runs exactly N however long that takes. Without `--seed` every run uses fresh inputs,
 so an implementation cannot pass by special-casing what it saw last time.
 
 ## What Markdown means
@@ -110,7 +130,7 @@ so an implementation cannot pass by special-casing what it saw last time.
   refuses to run while any remain.
 
 Errors name the section they are in, for example
-`slam.req.md:73 (Slam › Impact): ...`.
+`leap_year.req.md:38 (Leap years › Days in a month): ...`.
 
 ## The language
 
@@ -119,8 +139,11 @@ term NAME: int | f32 | text | bool
 term NAME: int, LO..HI
 term NAME: f32, LO..HI
 term NAME: text, LO..HI chars
+term NAME: text, LO..HI chars of "ALLOWED CHARACTERS"
+term NAME: list of TYPE, LO..HI items
 
 requirement NAME(PARAM: TYPE, ...) -> TYPE = EXPRESSION
+define      NAME(PARAM: TYPE, ...) -> TYPE = EXPRESSION
 
 property for all NAME: TYPE, ...: EXPRESSION
 
@@ -128,35 +151,57 @@ example NAME(ARG, ...) = EXPRESSION
 example NAME(ARG, ...) is rejected
 ```
 
+A `requirement` is something implementations must do. A `define` is a
+helper the spec uses to state its requirements; `shall hold` checks it,
+but implementations are never asked for it.
+
+A type is a base type, a term, or `list of` either. Lists cannot hold
+lists.
+
 Expressions:
 
 | | |
 |---|---|
-| Arithmetic | `+ - * /` on two ints or two f32s; never mixed |
-| Text | `++` joins two texts |
+| Arithmetic | `+ - * /` on two ints or two f32s, never mixed; `%` on two ints |
+| Text and lists | `++` joins two texts or two lists; `[a, b, c]` writes a list |
 | Comparison | `== != < <= > >=` |
 | Logic | `and`, `or`, `not`, `implies` |
 | Choice | `if C then A else B` |
 | Naming | `let X = A in B` |
-| Functions | `floor ceil trunc to_f32 to_text min max abs sqrt len starts_with ends_with contains` |
+| Numbers | `floor ceil trunc to_f32 min max abs sqrt` |
+| Text | `to_text len char_at starts_with ends_with contains` |
+| Lists | `len at` |
 
 `--` starts a comment.
 
-There are no loops, and requirements may not call themselves, so every
-requirement finishes on every input.
+There are no loops. A requirement or definition may call itself, and
+that is how repetition is written. Each distinct call is computed once
+per question, so the plain recursive definition of Fibonacci runs in
+linear time. A recursion that goes more than 10,000 calls deep, or a
+question that takes more than 5,000,000 calls, is reported as an error
+in the spec.
 
 Exact meanings, which implementations must share:
 
 - `int` is a 64-bit signed integer. Overflow is an error in the spec.
-  Integer `/` rounds toward zero.
+  Integer `/` rounds toward zero, and `%` takes the sign of its left
+  side, as in C, Go and Rust but not Python.
 - `f32` is IEEE 754 single precision. Each operation is rounded on its
   own, to nearest, ties to even. A result that is infinite or not a
   number is an error in the spec.
 - `floor`, `ceil` and `trunc` turn an f32 into an int. `to_f32` rounds an
   int to the nearest f32.
 - Text length counts characters (Unicode scalar values), not bytes.
-- An argument outside its term's range is **rejected**. Implementations
-  must refuse it too.
+  `char_at` and `at` count from zero; asking for a position that is not
+  there is an error in the spec.
+- An argument that breaks its term is **rejected**: a number outside the
+  range, a text of the wrong length or with a character that is not
+  allowed, a list with the wrong number of items or with a bad item.
+  Implementations must refuse it too.
+
+When generating text for a term with allowed characters, `shall` leans
+toward the first one listed. With `of ".#"` most grids are mostly open
+floor; with `of "#."` most would be mostly wall.
 
 ## Connecting an implementation
 
@@ -164,19 +209,20 @@ Exact meanings, which implementations must share:
 its standard input, and reads one JSON reply per line from its standard
 output.
 
-    {"id": 0, "requirement": "slam_distance", "args": [{"f32": "0x41200000"}, {"f32": "0x40400000"}]}
+    {"id": 0, "requirement": "days_in_month", "args": [2024, 2]}
 
 Reply with the same `id` and one of:
 
-    {"id": 0, "ok": 3}
+    {"id": 0, "ok": 29}
     {"id": 0, "rejected": true}
     {"id": 0, "error": "why this case could not be run"}
 
-Ints, text and bools are plain JSON. An f32 is always
-`{"f32": "0x........"}`, its raw 32 bits in hex, in both directions, so no
-number parser can alter it.
+Ints, text and bools are plain JSON, and a list is a JSON array. An f32
+is always `{"f32": "0x........"}`, its raw 32 bits in hex, in both
+directions, so no number parser can alter it.
 
-The adapters in `examples/slam` are 30 to 80 lines each.
+The adapters in `examples/rust`, `examples/python` and `examples/go` are
+40 to 70 lines each and serve all five specs.
 
 ## Editor support
 
@@ -195,9 +241,9 @@ answers:
   spec blocks, and of names inside backticks in prose.
 - **Outline** of terms, requirements and properties.
 
-While typing it tries 2,000 inputs per property and requirement, always
-the same ones, so it is quicker than `shall hold` and can miss what the
-full run finds.
+While typing, each check tries the same inputs every time and gives up
+after a tenth of a second, so it is quicker than `shall hold` and can
+miss what the full run finds.
 
 ### Tree-sitter grammar
 
@@ -248,8 +294,12 @@ their checksums and `install.sh`.
 - **Properties are tested the same way.** They are proved only by listing
   every input, under the same limit. Handing them to a solver is not
   built.
-- **No records or lists.** Values are ints, f32s, text and bools, so
-  rules over structured state cannot be written yet.
+- **No records, and no lists of lists.** Values are ints, f32s, text,
+  bools and flat lists of those. A grid is a list of text rows.
+- **No functions as values.** There is no map or filter; working through
+  a list means recursing on a position.
+- **A spec that searches is slow to check.** The shortest-path example
+  takes about six seconds to hold, and that is with the time limit.
 - **No shrinking.** Failures are shown shortest first, not reduced to a
   minimal case.
 - **Editor positions are by line.** The parser records lines, not

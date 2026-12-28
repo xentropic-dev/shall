@@ -27,7 +27,7 @@ jobs:
           fi
 
       - name: Match the Rust, Python and Go examples against the spec
-        run: examples/slam/run.sh
+        run: examples/run.sh
 
       - name: Language server
         run: python3 tests/lsp_test.py

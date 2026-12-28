@@ -27,18 +27,26 @@ module.exports = grammar({
   rules: {
     source_file: $ => repeat($._item),
 
-    _item: $ => choice($.term, $.requirement, $.example, $.property),
+    _item: $ => choice($.term, $.requirement, $.definition, $.example, $.property),
 
     // term Force: f32, 0.0..100.0
+    // term Row: text, 6..6 chars of ".#"
+    // term Grid: list of Row, 6..6 items
     term: $ => seq(
       'term',
       field('name', $.identifier),
       ':',
-      field('type', $.primitive_type),
+      field('type', choice($.primitive_type, $.list_type)),
       optional(seq(',', field('range', $.range))),
+      optional(seq('of', field('alphabet', $.string))),
     ),
 
-    range: $ => seq(field('low', $._bound), '..', field('high', $._bound), optional('chars')),
+    range: $ => seq(
+      field('low', $._bound),
+      '..',
+      field('high', $._bound),
+      optional(choice('chars', 'items')),
+    ),
 
     _bound: $ => choice($.integer, $.float, $.negative),
 
@@ -55,11 +63,25 @@ module.exports = grammar({
       field('body', $._expression),
     ),
 
+    // define numerals(n: int) -> text = ...
+    // Like a requirement, but implementations are not asked to provide it.
+    definition: $ => seq(
+      'define',
+      field('name', $.identifier),
+      field('parameters', $.parameters),
+      '->',
+      field('result', $._type),
+      '=',
+      field('body', $._expression),
+    ),
+
     parameters: $ => seq('(', commaSep($.parameter), ')'),
 
     parameter: $ => seq(field('name', $.identifier), ':', field('type', $._type)),
 
-    _type: $ => choice($.primitive_type, $.type_name),
+    _type: $ => choice($.primitive_type, $.list_type, $.type_name),
+
+    list_type: $ => seq('list', 'of', field('item', choice($.primitive_type, $.type_name))),
 
     primitive_type: _ => choice('int', 'f32', 'text', 'bool'),
 
@@ -96,6 +118,7 @@ module.exports = grammar({
       $.unary_expression,
       $.call,
       $.parenthesized,
+      $.list,
       $.identifier,
       $.integer,
       $.float,
@@ -130,7 +153,7 @@ module.exports = grammar({
         [prec.left, PREC.compare, choice('==', '!=', '<', '<=', '>', '>=')],
         [prec.left, PREC.concat, '++'],
         [prec.left, PREC.add, choice('+', '-')],
-        [prec.left, PREC.multiply, choice('*', '/')],
+        [prec.left, PREC.multiply, choice('*', '/', '%')],
       ];
       return choice(...table.map(([assoc, level, operator]) => assoc(level, seq(
         field('left', $._expression),
@@ -149,6 +172,8 @@ module.exports = grammar({
     arguments: $ => seq('(', commaSep($._expression), ')'),
 
     parenthesized: $ => seq('(', $._expression, ')'),
+
+    list: $ => seq('[', commaSep($._expression), ']'),
 
     identifier: _ => /[A-Za-z_][A-Za-z0-9_]*/,
 

@@ -19,8 +19,8 @@ pub struct Token {
 }
 
 // Longer symbols first, so `->` is not read as `-` then `>`.
-const SYMS: [&str; 18] = [
-    "->", "==", "!=", "<=", ">=", "++", "..", "(", ")", ",", ":", "=", "<", ">", "+", "-", "*", "/",
+const SYMS: [&str; 21] = [
+    "->", "==", "!=", "<=", ">=", "++", "..", "(", ")", "[", "]", ",", ":", "=", "<", ">", "+", "-", "*", "/", "%",
 ];
 
 pub fn lex(src: &str, first_line: usize) -> Result<Vec<Token>, Diag> {

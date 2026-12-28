@@ -3,6 +3,7 @@
 //! exact multiple, and text with characters wider than one byte.
 
 use crate::ast::*;
+use std::rc::Rc;
 
 /// SplitMix64: small, fast and reproducible from a seed.
 pub struct Rng(u64);
@@ -98,26 +99,63 @@ fn text_of_len(n: i64, rng: &mut Rng) -> String {
     (0..n.max(0)).map(|_| if rng.below(100) < 12 { rng.pick(&WIDE) } else { rng.pick(&ascii) }).collect()
 }
 
-fn text_value(ty: &Type, rng: &mut Rng) -> String {
+/// How strongly the text generated for one argument leans toward the first
+/// character of its alphabet. Without a leaning, a grid drawn from "." and
+/// "#" would always be about half walls; with one, most grids are mostly
+/// open and some are evenly mixed. The spec's author picks which character
+/// is common by listing it first.
+#[derive(Clone, Copy)]
+struct Mood {
+    strength: f64,
+}
+
+fn mood(rng: &mut Rng) -> Mood {
+    Mood { strength: rng.pick(&[0.0, 0.5, 0.75, 0.9]) }
+}
+
+fn text_from(allowed: &str, n: i64, mood: Mood, rng: &mut Rng) -> String {
+    let chars: Vec<char> = allowed.chars().collect();
+    (0..n.max(0)).map(|_| if rng.chance(mood.strength) { chars[0] } else { rng.pick(&chars) }).collect()
+}
+
+/// A count inside a term's range, leaning toward its ends.
+fn count_in(ty: &Type, default_hi: i64, rng: &mut Rng) -> i64 {
     let (lo, hi) = match (&ty.lo, &ty.hi) {
         (Some(Value::Int(l)), Some(Value::Int(h))) => (*l, *h),
-        _ => (0, 40),
+        _ => (0, default_hi),
     };
-    let n = match rng.below(6) {
+    match rng.below(6) {
         0 => lo,
         1 => hi,
         2 => (lo + 1).min(hi),
         _ => rng.between(lo, hi),
-    };
-    text_of_len(n, rng)
+    }
 }
 
-fn value(ty: &Type, rng: &mut Rng) -> Value {
+fn text_value(ty: &Type, mood: Mood, rng: &mut Rng) -> String {
+    let n = count_in(ty, 40, rng);
+    match &ty.alphabet {
+        Some(allowed) => text_from(allowed, n, mood, rng),
+        None => text_of_len(n, rng),
+    }
+}
+
+fn list_value(ty: &Type, elem: Elem, n: i64, mood: Mood, rng: &mut Rng) -> Value {
+    let plain = Type::plain(elem.base());
+    let item = ty.elem.as_deref().unwrap_or(&plain);
+    Value::List(elem, Rc::new((0..n.max(0)).map(|_| value(item, mood, rng)).collect()))
+}
+
+fn value(ty: &Type, mood: Mood, rng: &mut Rng) -> Value {
     match ty.base {
         Base::Int => Value::Int(int_value(ty, rng)),
         Base::F32 => Value::F32(f32_value(ty, rng)),
-        Base::Text => Value::Text(text_value(ty, rng)),
+        Base::Text => Value::Text(text_value(ty, mood, rng)),
         Base::Bool => Value::Bool(rng.below(2) == 1),
+        Base::List(elem) => {
+            let n = count_in(ty, 8, rng);
+            list_value(ty, elem, n, mood, rng)
+        }
     }
 }
 
@@ -160,34 +198,91 @@ fn relate(types: &[&Type], vals: &mut [Value], rng: &mut Rng) {
     }
 }
 
-/// One set of arguments, all inside their ranges.
+/// One set of arguments, all satisfying their terms.
 pub fn args(types: &[&Type], rng: &mut Rng) -> Vec<Value> {
-    let mut vals: Vec<Value> = types.iter().map(|t| value(t, rng)).collect();
+    let mut vals: Vec<Value> = types
+        .iter()
+        .map(|t| {
+            let m = mood(rng);
+            value(t, m, rng)
+        })
+        .collect();
     relate(types, &mut vals, rng);
     vals
 }
 
-/// A value just outside, or well outside, a term's range. None if the type has no range.
+/// A wrong count for a term whose valid counts are `lo..=hi`.
+fn wrong_count(lo: i64, hi: i64, rng: &mut Rng) -> i64 {
+    if lo > 0 && rng.chance(0.5) { lo - 1 } else { hi + 1 + rng.below(3) as i64 }
+}
+
+/// A value that breaks a term: just outside its range, the wrong length, a
+/// character that is not allowed, or a list holding one bad item. None if
+/// the type accepts everything.
 pub fn outside(ty: &Type, rng: &mut Rng) -> Option<Value> {
-    match (ty.base, ty.lo.as_ref()?, ty.hi.as_ref()?) {
-        (Base::Int, Value::Int(l), Value::Int(h)) => Some(Value::Int(match rng.below(4) {
+    let m = mood(rng);
+    let count = match (&ty.lo, &ty.hi) {
+        (Some(Value::Int(l)), Some(Value::Int(h))) => Some((*l, *h)),
+        _ => None,
+    };
+    let broken = match (ty.base, &ty.lo, &ty.hi) {
+        (Base::Int, Some(Value::Int(l)), Some(Value::Int(h))) => Value::Int(match rng.below(4) {
             0 => l.saturating_sub(1),
             1 => h.saturating_add(1),
             2 => l.saturating_sub(2 + rng.below(100) as i64),
             _ => h.saturating_add(2 + rng.below(100) as i64),
-        })),
-        (Base::F32, Value::F32(l), Value::F32(h)) => Some(Value::F32(match rng.below(4) {
+        }),
+        (Base::F32, Some(Value::F32(l)), Some(Value::F32(h))) => Value::F32(match rng.below(4) {
             0 => l.next_down(),
             1 => h.next_up(),
             2 => l - 1.0 - (rng.unit() * 100.0) as f32,
             _ => h + 1.0 + (rng.unit() * 100.0) as f32,
-        })),
-        (Base::Text, Value::Int(l), Value::Int(h)) => {
-            let n = if *l > 0 && rng.chance(0.5) { l - 1 } else { h + 1 + rng.below(4) as i64 };
-            Some(Value::Text(text_of_len(n, rng)))
+        }),
+        (Base::Text, _, _) => {
+            let bad_char =
+                ty.alphabet.as_ref().and_then(|allowed| ['x', '?', ' ', '0'].into_iter().find(|c| !allowed.contains(*c)));
+            let by_char = bad_char.is_some() && (count.is_none() || rng.chance(0.5));
+            if by_char {
+                // The right length, with one character that is not allowed.
+                let mut chars: Vec<char> = text_value(ty, m, rng).chars().collect();
+                if chars.is_empty() {
+                    return None;
+                }
+                let at = rng.below(chars.len() as u64) as usize;
+                chars[at] = bad_char?;
+                Value::Text(chars.into_iter().collect())
+            } else {
+                let (lo, hi) = count?;
+                let n = wrong_count(lo, hi, rng);
+                Value::Text(match &ty.alphabet {
+                    Some(allowed) => text_from(allowed, n, m, rng),
+                    None => text_of_len(n, rng),
+                })
+            }
         }
-        _ => None,
-    }
+        (Base::List(elem), _, _) => {
+            let bad_item = ty.elem.as_deref().and_then(|item| outside(item, rng));
+            let by_item = bad_item.is_some() && (count.is_none() || rng.chance(0.5));
+            if by_item {
+                // The right number of items, with one that breaks its own term.
+                let n = count_in(ty, 8, rng);
+                let Value::List(_, items) = list_value(ty, elem, n, m, rng) else { unreachable!() };
+                if items.is_empty() {
+                    return None;
+                }
+                let mut items = (*items).clone();
+                let at = rng.below(items.len() as u64) as usize;
+                items[at] = bad_item?;
+                Value::List(elem, Rc::new(items))
+            } else {
+                let (lo, hi) = count?;
+                list_value(ty, elem, wrong_count(lo, hi, rng), m, rng)
+            }
+        }
+        _ => return None,
+    };
+    // Guard against a "broken" value that happens to be valid.
+    (!ty.admits(&broken)).then_some(broken)
 }
 
 /// Every combination of valid arguments, when the types are small enough to list.

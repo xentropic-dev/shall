@@ -7,15 +7,18 @@ use crate::check::{Model, BUILTINS};
 use crate::doc::Doc;
 use crate::eval::{Interp, Stop};
 use crate::gen::Rng;
-use crate::{analyze, bindings, constant, example_args, inputs, outcome, show_call, Analysis, Outcome};
+use crate::{analyze, bindings, constant, example_args, inputs, outcome, show_call, sweep, Analysis, Outcome};
+use std::time::Duration;
 use serde_json::{json, Value as Json};
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 
-// Inputs per property and requirement while typing: fewer than `shall hold`
-// uses, and always the same ones so diagnostics do not flicker.
+// While typing, each check tries the same inputs every time, so diagnostics
+// do not flicker, and gives up after a moment, so a slow spec cannot make
+// the editor lag. `shall hold` is the thorough run.
 const CASES: usize = 2_000;
 const SEED: u64 = 1;
+const LIMIT: Duration = Duration::from_millis(100);
 
 const ERROR: u8 = 1;
 const INFORMATION: u8 = 3;
@@ -131,7 +134,7 @@ fn diagnostic(text: &str, line: usize, severity: u8, message: String) -> Json {
 /// What `shall hold` checks by running the spec: examples, properties, and
 /// that every requirement gives an answer.
 fn run_checks(text: &str, doc: &Doc, model: &Model, out: &mut Vec<Json>) {
-    let it = Interp { model };
+    let it = Interp::new(model);
     let mut rng = Rng::new(SEED);
 
     for ex in &model.examples {
@@ -159,26 +162,29 @@ fn run_checks(text: &str, doc: &Doc, model: &Model, out: &mut Vec<Json>) {
         let types: Vec<&Type> = p.vars.iter().map(|(_, t)| t).collect();
         let names: Vec<&str> = p.vars.iter().map(|(n, _)| n.as_str()).collect();
         let (all, _) = inputs(&types, CASES, &mut rng);
-        for vals in &all {
-            let mut env = p.vars.iter().map(|(n, _)| n.clone()).zip(vals.iter().cloned()).collect();
-            let why = match it.eval(&p.body, &mut env) {
-                Ok(Value::Bool(true)) => continue,
-                Ok(_) => format!("this property fails for {}", bindings(&names, vals)),
+        let (_, failure) = sweep(&all, Some(LIMIT), |vals| {
+            let mut env = p.vars.iter().map(|(n, _)| n.as_str()).zip(vals.iter().cloned()).collect();
+            match it.eval(&p.body, &mut env) {
+                Ok(Value::Bool(true)) => None,
+                Ok(_) => Some(format!("this property fails for {}", bindings(&names, vals))),
                 Err(Stop::Fault { msg, .. }) | Err(Stop::Rejected(msg)) => {
-                    format!("this property cannot be computed for {}: {msg}", bindings(&names, vals))
+                    Some(format!("this property cannot be computed for {}: {msg}", bindings(&names, vals)))
                 }
-            };
+            }
+        });
+        if let Some(why) = failure {
             out.push(diagnostic(text, p.line, ERROR, why));
-            break;
         }
     }
 
     for req in &model.reqs {
         let types: Vec<&Type> = req.params.iter().map(|(_, t)| t).collect();
         let (all, _) = inputs(&types, CASES, &mut rng);
-        let failure = all.iter().find_map(|vals| outcome(&it, req, vals).err().map(|why| (vals, why)));
-        if let Some((vals, why)) = failure {
-            out.push(diagnostic(text, req.line, ERROR, format!("{} has no answer: {why}", show_call(req, vals))));
+        let (_, failure) = sweep(&all, Some(LIMIT), |vals| {
+            outcome(&it, req, vals).err().map(|why| format!("{} has no answer: {why}", show_call(req, vals)))
+        });
+        if let Some(why) = failure {
+            out.push(diagnostic(text, req.line, ERROR, why));
         }
     }
 
@@ -210,7 +216,9 @@ fn builtin_help(name: &str) -> Option<(&'static str, &'static str)> {
         "max" => ("max(a, b)", "The larger of two ints or two f32s."),
         "abs" => ("abs(x)", "The distance of an int or f32 from zero."),
         "sqrt" => ("sqrt(x: f32) -> f32", "The square root, correctly rounded."),
-        "len" => ("len(s: text) -> int", "The number of characters in `s`, not bytes."),
+        "len" => ("len(x) -> int", "The number of characters in a text (not bytes), or of items in a list."),
+        "at" => ("at(xs: list, i: int)", "Item `i` of a list, counting from zero."),
+        "char_at" => ("char_at(s: text, i: int) -> text", "Character `i` of `s`, counting from zero."),
         "starts_with" => ("starts_with(s: text, prefix: text) -> bool", "Whether `s` begins with `prefix`."),
         "ends_with" => ("ends_with(s: text, suffix: text) -> bool", "Whether `s` ends with `suffix`."),
         "contains" => ("contains(s: text, part: text) -> bool", "Whether `part` appears in `s`."),
@@ -221,7 +229,8 @@ fn builtin_help(name: &str) -> Option<(&'static str, &'static str)> {
 fn signature(model: &Model, name: &str) -> Option<String> {
     let req = model.find(name)?;
     let params: Vec<String> = req.params.iter().map(|(n, t)| format!("{n}: {}", t.name)).collect();
-    Some(format!("requirement {}({}) -> {}", req.name, params.join(", "), req.ret.name))
+    let keyword = if req.helper { "define" } else { "requirement" };
+    Some(format!("{keyword} {}({}) -> {}", req.name, params.join(", "), req.ret.name))
 }
 
 fn hover(open: &Open, word: &str) -> Json {
@@ -292,7 +301,7 @@ fn completion(open: &Open, row: usize, column: usize) -> Json {
     }
     let mut items = open.names.clone();
     for word in [
-        "term", "requirement", "property", "example", "for", "all", "if", "then", "else", "let", "in", "and", "or",
+        "term", "requirement", "define", "property", "example", "list", "of", "items", "for", "all", "if", "then", "else", "let", "in", "and", "or",
         "not", "implies", "is", "rejected", "true", "false", "chars", "int", "f32", "text", "bool",
     ] {
         items.push(json!({ "label": word, "kind": KEYWORD }));

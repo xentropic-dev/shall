@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 root = pathlib.Path(__file__).resolve().parent.parent
-spec = (root / "examples/slam/slam.req.md").read_text()
+spec = (root / "tests/fixtures/slam.req.md").read_text()
 uri = "file:///slam.req.md"
 server = subprocess.Popen([root / "target/release/shall", "lsp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 next_id = 0
@@ -126,6 +126,22 @@ check("an open question is reported as information",
 diags = change(spec.replace("-> Tiles\n  = floor(force / mass)", "-> Tiles\n  = floor(force / mass) + 1"))
 check("a result outside its declared range is reported",
       any("outside its declared result" in d["message"] for d in diags), diags)
+
+# The newer parts of the language: lists, recursion and definitions.
+for name in ["fizzbuzz", "leap_year", "fibonacci", "roman", "shortest_path"]:
+    diags = change((root / f"examples/{name}.req.md").read_text())
+    check(f"the {name} example has no diagnostics", diags == [], diags)
+
+grid_spec = (root / "examples/shortest_path.req.md").read_text()
+hover = ask("textDocument/hover", {"textDocument": {"uri": uri}, "position": position("within(grid, start_x", grid_spec)})
+check("hover on a definition says define, with its list type",
+      "define within(grid: Grid, x: int" in hover["contents"]["value"], hover)
+hover = ask("textDocument/hover", {"textDocument": {"uri": uri}, "position": position("Grid,", grid_spec)})
+check("hover on a list term shows its item type and count",
+      "term Grid: list of Row, 6..6 items" in hover["contents"]["value"], hover)
+hover = ask("textDocument/hover", {"textDocument": {"uri": uri}, "position": position("Row,", grid_spec)})
+check("hover on a text term shows its allowed characters",
+      'term Row: text, 6..6 chars of ".#"' in hover["contents"]["value"], hover)
 
 diags = change("# Notes\n\nJust prose, no spec blocks.\n")
 check("a Markdown file with no spec is left alone", diags == [], diags)

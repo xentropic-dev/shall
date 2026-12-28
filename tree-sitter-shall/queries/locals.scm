@@ -1,6 +1,7 @@
 ; Scopes and names, for editors that highlight or rename by reference.
 
 (requirement) @local.scope
+(definition) @local.scope
 (property) @local.scope
 (let_expression) @local.scope
 

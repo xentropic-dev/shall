@@ -1,0 +1,107 @@
+================================================================================
+List and alphabet terms
+================================================================================
+
+term Row:  text, 6..6 chars of ".#"
+term Grid: list of Row, 6..6 items
+term Dna:  text of "ACGT"
+term Nums: list of int
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (term
+    name: (identifier)
+    type: (primitive_type)
+    range: (range
+      low: (integer)
+      high: (integer))
+    alphabet: (string
+      (string_content)))
+  (term
+    name: (identifier)
+    type: (list_type
+      item: (type_name
+        (identifier)))
+    range: (range
+      low: (integer)
+      high: (integer)))
+  (term
+    name: (identifier)
+    type: (primitive_type)
+    alphabet: (string
+      (string_content)))
+  (term
+    name: (identifier)
+    type: (list_type
+      item: (primitive_type))))
+
+================================================================================
+Definition with recursion, remainder and list access
+================================================================================
+
+define total(xs: list of int, from: int) -> int
+  = if from >= len(xs) then 0
+    else at(xs, from) % 10 + total(xs, from + 1)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (definition
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (list_type
+          item: (primitive_type)))
+      (parameter
+        name: (identifier)
+        type: (primitive_type)))
+    result: (primitive_type)
+    body: (if_expression
+      condition: (binary_expression
+        left: (identifier)
+        right: (call
+          function: (identifier)
+          arguments: (arguments
+            (identifier))))
+      consequence: (integer)
+      alternative: (binary_expression
+        left: (binary_expression
+          left: (call
+            function: (identifier)
+            arguments: (arguments
+              (identifier)
+              (identifier)))
+          right: (integer))
+        right: (call
+          function: (identifier)
+          arguments: (arguments
+            (identifier)
+            (binary_expression
+              left: (identifier)
+              right: (integer))))))))
+
+================================================================================
+Example with a list literal over several lines
+================================================================================
+
+example shortest_path(
+  ["..",
+   ".#"], 0, 1) = -1
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (example
+    requirement: (identifier)
+    arguments: (arguments
+      (list
+        (string
+          (string_content))
+        (string
+          (string_content)))
+      (integer)
+      (integer))
+    expected: (unary_expression
+      operand: (integer))))

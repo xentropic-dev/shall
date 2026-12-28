@@ -40,6 +40,10 @@
           "named": true
         },
         {
+          "type": "list",
+          "named": true
+        },
+        {
           "type": "parenthesized",
           "named": true
         },
@@ -95,6 +99,10 @@
             "named": true
           },
           {
+            "type": "list",
+            "named": true
+          },
+          {
             "type": "parenthesized",
             "named": true
           },
@@ -114,6 +122,10 @@
         "types": [
           {
             "type": "!=",
+            "named": false
+          },
+          {
+            "type": "%",
             "named": false
           },
           {
@@ -207,6 +219,10 @@
             "named": true
           },
           {
+            "type": "list",
+            "named": true
+          },
+          {
             "type": "parenthesized",
             "named": true
           },
@@ -247,6 +263,104 @@
         "types": [
           {
             "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "definition",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "binary_expression",
+            "named": true
+          },
+          {
+            "type": "boolean",
+            "named": true
+          },
+          {
+            "type": "call",
+            "named": true
+          },
+          {
+            "type": "float",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "if_expression",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          },
+          {
+            "type": "let_expression",
+            "named": true
+          },
+          {
+            "type": "list",
+            "named": true
+          },
+          {
+            "type": "parenthesized",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "unary_expression",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "parameters": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "parameters",
+            "named": true
+          }
+        ]
+      },
+      "result": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "list_type",
+            "named": true
+          },
+          {
+            "type": "primitive_type",
+            "named": true
+          },
+          {
+            "type": "type_name",
             "named": true
           }
         ]
@@ -301,6 +415,10 @@
           },
           {
             "type": "let_expression",
+            "named": true
+          },
+          {
+            "type": "list",
             "named": true
           },
           {
@@ -374,6 +492,10 @@
             "named": true
           },
           {
+            "type": "list",
+            "named": true
+          },
+          {
             "type": "parenthesized",
             "named": true
           },
@@ -424,6 +546,10 @@
             "named": true
           },
           {
+            "type": "list",
+            "named": true
+          },
+          {
             "type": "parenthesized",
             "named": true
           },
@@ -471,6 +597,10 @@
           },
           {
             "type": "let_expression",
+            "named": true
+          },
+          {
+            "type": "list",
             "named": true
           },
           {
@@ -527,6 +657,10 @@
           },
           {
             "type": "let_expression",
+            "named": true
+          },
+          {
+            "type": "list",
             "named": true
           },
           {
@@ -590,6 +724,10 @@
             "named": true
           },
           {
+            "type": "list",
+            "named": true
+          },
+          {
             "type": "parenthesized",
             "named": true
           },
@@ -599,6 +737,85 @@
           },
           {
             "type": "unary_expression",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "list",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "binary_expression",
+          "named": true
+        },
+        {
+          "type": "boolean",
+          "named": true
+        },
+        {
+          "type": "call",
+          "named": true
+        },
+        {
+          "type": "float",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "if_expression",
+          "named": true
+        },
+        {
+          "type": "integer",
+          "named": true
+        },
+        {
+          "type": "let_expression",
+          "named": true
+        },
+        {
+          "type": "list",
+          "named": true
+        },
+        {
+          "type": "parenthesized",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "unary_expression",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "list_type",
+    "named": true,
+    "fields": {
+      "item": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "primitive_type",
+            "named": true
+          },
+          {
+            "type": "type_name",
             "named": true
           }
         ]
@@ -642,6 +859,10 @@
         "multiple": false,
         "required": true,
         "types": [
+          {
+            "type": "list_type",
+            "named": true
+          },
           {
             "type": "primitive_type",
             "named": true
@@ -710,6 +931,10 @@
           "named": true
         },
         {
+          "type": "list",
+          "named": true
+        },
+        {
           "type": "parenthesized",
           "named": true
         },
@@ -767,6 +992,10 @@
           },
           {
             "type": "let_expression",
+            "named": true
+          },
+          {
+            "type": "list",
             "named": true
           },
           {
@@ -878,6 +1107,10 @@
             "named": true
           },
           {
+            "type": "list",
+            "named": true
+          },
+          {
             "type": "parenthesized",
             "named": true
           },
@@ -916,6 +1149,10 @@
         "required": true,
         "types": [
           {
+            "type": "list_type",
+            "named": true
+          },
+          {
             "type": "primitive_type",
             "named": true
           },
@@ -936,6 +1173,10 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "definition",
+          "named": true
+        },
         {
           "type": "example",
           "named": true
@@ -978,6 +1219,16 @@
     "type": "term",
     "named": true,
     "fields": {
+      "alphabet": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      },
       "name": {
         "multiple": false,
         "required": true,
@@ -1002,6 +1253,10 @@
         "multiple": false,
         "required": true,
         "types": [
+          {
+            "type": "list_type",
+            "named": true
+          },
           {
             "type": "primitive_type",
             "named": true
@@ -1066,6 +1321,10 @@
             "named": true
           },
           {
+            "type": "list",
+            "named": true
+          },
+          {
             "type": "parenthesized",
             "named": true
           },
@@ -1101,6 +1360,10 @@
   },
   {
     "type": "\"",
+    "named": false
+  },
+  {
+    "type": "%",
     "named": false
   },
   {
@@ -1172,6 +1435,14 @@
     "named": false
   },
   {
+    "type": "[",
+    "named": false
+  },
+  {
+    "type": "]",
+    "named": false
+  },
+  {
     "type": "all",
     "named": false
   },
@@ -1191,6 +1462,10 @@
     "type": "comment",
     "named": true,
     "extra": true
+  },
+  {
+    "type": "define",
+    "named": false
   },
   {
     "type": "else",
@@ -1249,11 +1524,23 @@
     "named": false
   },
   {
+    "type": "items",
+    "named": false
+  },
+  {
     "type": "let",
     "named": false
   },
   {
+    "type": "list",
+    "named": false
+  },
+  {
     "type": "not",
+    "named": false
+  },
+  {
+    "type": "of",
     "named": false
   },
   {

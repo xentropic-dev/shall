@@ -1,6 +1,8 @@
 //! The data the rest of the tool passes around: values, types and syntax trees.
 
 use std::fmt;
+use std::hash::{Hash, Hasher};
+use std::rc::Rc;
 
 /// An error tied to a line of the Markdown file.
 #[derive(Debug)]
@@ -15,12 +17,33 @@ impl Diag {
     }
 }
 
+/// What a list can hold. Lists of lists are not supported.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Elem {
+    Int,
+    F32,
+    Text,
+    Bool,
+}
+
+impl Elem {
+    pub fn base(self) -> Base {
+        match self {
+            Elem::Int => Base::Int,
+            Elem::F32 => Base::F32,
+            Elem::Text => Base::Text,
+            Elem::Bool => Base::Bool,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Int(i64),
     F32(f32),
     Text(String),
     Bool(bool),
+    List(Elem, Rc<Vec<Value>>),
 }
 
 impl Value {
@@ -30,6 +53,7 @@ impl Value {
             Value::F32(_) => Base::F32,
             Value::Text(_) => Base::Text,
             Value::Bool(_) => Base::Bool,
+            Value::List(elem, _) => Base::List(*elem),
         }
     }
 
@@ -37,7 +61,25 @@ impl Value {
     pub fn same(&self, other: &Value) -> bool {
         match (self, other) {
             (Value::F32(a), Value::F32(b)) => a.to_bits() == b.to_bits(),
+            (Value::List(_, a), Value::List(_, b)) => {
+                // The same list passed down a recursion is recognised without looking inside.
+                Rc::ptr_eq(a, b) || (a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x.same(y)))
+            }
             _ => self == other,
+        }
+    }
+
+    /// Hashes consistently with `same`.
+    pub fn hash_into<H: Hasher>(&self, h: &mut H) {
+        match self {
+            Value::Int(n) => (0u8, n).hash(h),
+            Value::F32(x) => (1u8, x.to_bits()).hash(h),
+            Value::Text(s) => (2u8, s).hash(h),
+            Value::Bool(b) => (3u8, b).hash(h),
+            // Only the length: hashing a long list on every call would cost more
+            // than the lookup saves, and one question rarely involves many lists
+            // of the same length.
+            Value::List(_, items) => (4u8, items.len()).hash(h),
         }
     }
 }
@@ -49,6 +91,10 @@ impl fmt::Display for Value {
             Value::F32(x) => write!(f, "{x:?}"),
             Value::Text(s) => write!(f, "{s:?}"),
             Value::Bool(b) => write!(f, "{b}"),
+            Value::List(_, items) => {
+                let parts: Vec<String> = items.iter().map(|v| v.to_string()).collect();
+                write!(f, "[{}]", parts.join(", "))
+            }
         }
     }
 }
@@ -59,6 +105,7 @@ pub enum Base {
     F32,
     Text,
     Bool,
+    List(Elem),
 }
 
 impl Base {
@@ -71,71 +118,109 @@ impl Base {
             _ => None,
         }
     }
+
+    /// This type as a list element, unless it is itself a list.
+    pub fn scalar(self) -> Option<Elem> {
+        match self {
+            Base::Int => Some(Elem::Int),
+            Base::F32 => Some(Elem::F32),
+            Base::Text => Some(Elem::Text),
+            Base::Bool => Some(Elem::Bool),
+            Base::List(_) => None,
+        }
+    }
 }
 
 impl fmt::Display for Base {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        f.write_str(match self {
-            Base::Int => "int",
-            Base::F32 => "f32",
-            Base::Text => "text",
-            Base::Bool => "bool",
-        })
+        match self {
+            Base::Int => f.write_str("int"),
+            Base::F32 => f.write_str("f32"),
+            Base::Text => f.write_str("text"),
+            Base::Bool => f.write_str("bool"),
+            Base::List(elem) => write!(f, "list of {}", elem.base()),
+        }
     }
 }
 
-/// A base type, optionally narrowed by a term's range.
-/// For text the range counts characters (Unicode scalar values).
+/// A base type, optionally narrowed by a term.
 #[derive(Clone, Debug)]
 pub struct Type {
     pub name: String,
     pub base: Base,
+    /// The range of a number, the character count of a text or the item count of a list.
     pub lo: Option<Value>,
     pub hi: Option<Value>,
     /// Where the term is declared; 0 for the built-in types.
     pub line: usize,
+    /// For a list, the type of each item.
+    pub elem: Option<Box<Type>>,
+    /// For a text, the only characters allowed.
+    pub alphabet: Option<String>,
 }
 
 impl Type {
     pub fn plain(base: Base) -> Type {
-        Type { name: base.to_string(), base, lo: None, hi: None, line: 0 }
-    }
-
-    /// The declaration as it would be written in a spec.
-    pub fn declaration(&self) -> String {
-        let base = self.base;
-        match (&self.lo, &self.hi) {
-            (Some(lo), Some(hi)) if base == Base::Text => format!("term {}: {base}, {lo}..{hi} chars", self.name),
-            (Some(lo), Some(hi)) => format!("term {}: {base}, {lo}..{hi}", self.name),
-            _ => format!("term {}: {base}", self.name),
-        }
+        let elem = match base {
+            Base::List(e) => Some(Box::new(Type::plain(e.base()))),
+            _ => None,
+        };
+        Type { name: base.to_string(), base, lo: None, hi: None, line: 0, elem, alphabet: None }
     }
 
     pub fn bounded(&self) -> bool {
         self.lo.is_some()
     }
 
-    /// Whether a value of the right base type lies inside the range.
+    /// Whether a value of the right base type satisfies the term.
     pub fn admits(&self, v: &Value) -> bool {
-        let (Some(lo), Some(hi)) = (&self.lo, &self.hi) else { return true };
-        match (v, lo, hi) {
-            (Value::Int(x), Value::Int(l), Value::Int(h)) => l <= x && x <= h,
-            (Value::F32(x), Value::F32(l), Value::F32(h)) => l <= x && x <= h,
-            (Value::Text(s), Value::Int(l), Value::Int(h)) => {
-                let n = s.chars().count() as i64;
-                *l <= n && n <= *h
+        let in_count = |n: usize| match (&self.lo, &self.hi) {
+            (Some(Value::Int(l)), Some(Value::Int(h))) => *l <= n as i64 && n as i64 <= *h,
+            _ => true,
+        };
+        match (v, &self.lo, &self.hi) {
+            (Value::Int(x), Some(Value::Int(l)), Some(Value::Int(h))) => l <= x && x <= h,
+            (Value::F32(x), Some(Value::F32(l)), Some(Value::F32(h))) => l <= x && x <= h,
+            (Value::Text(s), _, _) => {
+                in_count(s.chars().count())
+                    && self.alphabet.as_ref().is_none_or(|allowed| s.chars().all(|c| allowed.contains(c)))
+            }
+            (Value::List(_, items), _, _) => {
+                in_count(items.len()) && self.elem.as_ref().is_none_or(|elem| items.iter().all(|v| elem.admits(v)))
             }
             _ => true,
         }
     }
 
+    /// The type as written after the colon in a declaration.
+    fn written(&self) -> String {
+        let kind = match (&self.base, &self.elem) {
+            (Base::List(_), Some(elem)) => format!("list of {}", elem.name),
+            _ => self.base.to_string(),
+        };
+        let unit = match self.base {
+            Base::Text => " chars",
+            Base::List(_) => " items",
+            _ => "",
+        };
+        let range = match (&self.lo, &self.hi) {
+            (Some(lo), Some(hi)) => format!(", {lo}..{hi}{unit}"),
+            _ => String::new(),
+        };
+        let alphabet = self.alphabet.as_ref().map(|a| format!(" of {a:?}")).unwrap_or_default();
+        format!("{kind}{range}{alphabet}")
+    }
+
+    /// The declaration as it would be written in a spec.
+    pub fn declaration(&self) -> String {
+        format!("term {}: {}", self.name, self.written())
+    }
+
     pub fn describe(&self) -> String {
-        match (&self.lo, &self.hi) {
-            (Some(lo), Some(hi)) if self.base == Base::Text => {
-                format!("{} ({lo}..{hi} chars)", self.name)
-            }
-            (Some(lo), Some(hi)) => format!("{} ({lo}..{hi})", self.name),
-            _ => self.name.clone(),
+        if self.lo.is_some() || self.alphabet.is_some() || self.line > 0 {
+            format!("{} ({})", self.name, self.written())
+        } else {
+            self.name.clone()
         }
     }
 }
@@ -151,6 +236,7 @@ pub enum Kind {
     Lit(Value),
     Var(String),
     Call(String, Vec<Expr>),
+    List(Vec<Expr>),
     Neg(Box<Expr>),
     Not(Box<Expr>),
     Bin(Op, Box<Expr>, Box<Expr>),
@@ -164,6 +250,7 @@ pub enum Op {
     Sub,
     Mul,
     Div,
+    Rem,
     Concat,
     Eq,
     Ne,
@@ -183,6 +270,7 @@ impl Op {
             Op::Sub => "-",
             Op::Mul => "*",
             Op::Div => "/",
+            Op::Rem => "%",
             Op::Concat => "++",
             Op::Eq => "==",
             Op::Ne => "!=",
@@ -201,8 +289,10 @@ impl Op {
 
 pub struct TermDecl {
     pub name: String,
+    /// A base type name, or "list of NAME".
     pub base: String,
     pub range: Option<(Value, Value)>,
+    pub alphabet: Option<String>,
     pub line: usize,
 }
 
@@ -212,6 +302,8 @@ pub struct ReqDecl {
     pub ret: String,
     pub body: Expr,
     pub line: usize,
+    /// Written with `define`: usable in the spec, not asked of implementations.
+    pub helper: bool,
 }
 
 pub enum Expect {

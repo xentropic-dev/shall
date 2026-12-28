@@ -15,7 +15,7 @@ local function check(name, ok, detail)
   print((ok and '  ok    ' or '  FAIL  ') .. name .. ((not ok and detail) and ('  ' .. vim.inspect(detail)) or ''))
 end
 
-vim.cmd('edit ' .. repo .. '/examples/slam/slam.req.md')
+vim.cmd('edit ' .. repo .. '/tests/fixtures/slam.req.md')
 vim.treesitter.start(0, 'markdown')
 local parser = vim.treesitter.get_parser(0, 'markdown')
 parser:parse(true)
