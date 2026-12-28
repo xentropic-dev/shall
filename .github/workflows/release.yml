@@ -32,6 +32,9 @@ jobs:
       - name: Language server
         run: python3 tests/lsp_test.py
 
+      - name: Shall against its own requirements
+        run: tests/self_test.sh
+
   build:
     name: Build ${{ matrix.target }}
     needs: test

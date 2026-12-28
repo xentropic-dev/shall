@@ -2,6 +2,8 @@
 
 use crate::ast::*;
 use crate::check::{Model, Req};
+use crate::host::Host;
+use crate::wire;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
@@ -91,6 +93,8 @@ struct State {
 pub struct Interp<'a> {
     pub model: &'a Model,
     state: RefCell<State>,
+    /// The Python process answering requirements written `in python`, once one is asked.
+    host: RefCell<Option<Host>>,
 }
 
 pub type Env<'e> = Vec<(&'e str, Value)>;
@@ -109,7 +113,20 @@ fn finite(line: usize, x: f32, what: &str) -> Result<Value, Stop> {
 
 impl<'a> Interp<'a> {
     pub fn new(model: &'a Model) -> Interp<'a> {
-        Interp { model, state: RefCell::default() }
+        Interp { model, state: RefCell::default(), host: RefCell::new(None) }
+    }
+
+    /// Asks the file's Python for the answer to a requirement written `in python`.
+    fn ask_host(&self, req: &Req, args: &[Value]) -> Result<Value, Stop> {
+        let mut host = self.host.borrow_mut();
+        if host.is_none() {
+            *host = Some(Host::start(&self.model.python).or_else(|why| fault(req.line, why))?);
+        }
+        let args: Vec<serde_json::Value> = args.iter().map(wire::to_json).collect();
+        let reply = host.as_mut().expect("started").call(&req.name, &args);
+        let reply = reply.or_else(|why| fault(req.line, format!("the Python for `{}` failed: {why}", req.name)))?;
+        wire::from_json(&req.ret.base, &self.model.cases, &reply)
+            .or_else(|why| fault(req.line, format!("the Python for `{}` gave {why}", req.name)))
     }
 
     /// Each question from outside starts with a clean slate.
@@ -124,13 +141,14 @@ impl<'a> Interp<'a> {
 
     /// Whether a value satisfies a term, remembering the answer for lists.
     fn admits(&self, ty: &Type, v: &Value) -> bool {
-        let Value::List(_, items) = v else { return ty.admits(v) };
+        let cases = &self.model.cases;
+        let Value::List(items) = v else { return ty.admits(v, cases) };
         let id = ty as *const Type as usize;
         let mut state = self.state.borrow_mut();
         if state.admitted.iter().any(|(t, known)| *t == id && Rc::ptr_eq(known, items)) {
             return true;
         }
-        let ok = ty.admits(v);
+        let ok = ty.admits(v, cases);
         if ok {
             state.admitted.push((id, items.clone()));
         }
@@ -141,7 +159,7 @@ impl<'a> Interp<'a> {
     pub fn invoke(&self, req: &Req, args: &[Value]) -> Result<Value, Stop> {
         self.begin();
         for ((name, ty), arg) in req.params.iter().zip(args) {
-            if !ty.admits(arg) {
+            if !ty.admits(arg, &self.model.cases) {
                 return Err(Stop::Rejected(format!("{name} = {arg} is outside {}", ty.describe())));
             }
         }
@@ -175,8 +193,11 @@ impl<'a> Interp<'a> {
         }
         let result = (|| {
             let mut env: Env = req.params.iter().map(|(n, _)| n.as_str()).zip(args.iter().cloned()).collect();
-            let out = self.ev(&req.body, &mut env)?;
-            if !req.ret.admits(&out) {
+            let out = match req.body.kind {
+                Kind::Host => self.ask_host(req, args)?,
+                _ => self.ev(&req.body, &mut env)?,
+            };
+            if !req.ret.admits(&out, &self.model.cases) {
                 return fault(
                     req.line,
                     format!("`{}` gives {out}, which is outside its declared result {}", req.name, req.ret.describe()),
@@ -195,12 +216,22 @@ impl<'a> Interp<'a> {
     fn ev<'e>(&'e self, e: &'e Expr, env: &mut Env<'e>) -> Result<Value, Stop> {
         let line = e.line;
         match &e.kind {
+            Kind::Host => unreachable!("answered by ask_host"),
             Kind::Lit(v) => Ok(v.clone()),
-            Kind::Var(name) => Ok(env.iter().rev().find(|(k, _)| *k == name.as_str()).expect("checked").1.clone()),
+            Kind::Var(name) => Ok(match env.iter().rev().find(|(k, _)| *k == name.as_str()) {
+                Some((_, v)) => v.clone(),
+                // A case that carries nothing.
+                None => Value::Case(name.as_str().into(), Rc::new(Vec::new())),
+            }),
             Kind::Call(name, args) => {
                 let mut vals = Vec::with_capacity(args.len());
                 for a in args {
                     vals.push(self.ev(a, env)?);
+                }
+                // Like a list, a case is checked against its terms where it is
+                // handed to a requirement or given as a result, not where it is built.
+                if self.model.cases.find(name).is_some() {
+                    return Ok(Value::Case(name.as_str().into(), Rc::new(vals)));
                 }
                 match self.model.find(name) {
                     Some(req) => {
@@ -223,8 +254,7 @@ impl<'a> Interp<'a> {
                 for item in items {
                     vals.push(self.ev(item, env)?);
                 }
-                let elem = vals[0].base().scalar().expect("checked");
-                Ok(Value::List(elem, Rc::new(vals)))
+                Ok(Value::List(Rc::new(vals)))
             }
             Kind::Neg(inner) => match self.ev(inner, env)? {
                 Value::Int(n) => n.checked_neg().map(Value::Int).ok_or(()).or_else(|_| fault(line, "integer overflow")),
@@ -263,7 +293,30 @@ impl<'a> Interp<'a> {
                 env.pop();
                 out
             }
+            Kind::Match(subject, arms, otherwise) => {
+                let Value::Case(name, values) = self.ev(subject, env)? else { unreachable!() };
+                match (arms.iter().find(|arm| *arm.case == *name), otherwise) {
+                    (Some(arm), _) => {
+                        let before = env.len();
+                        env.extend(arm.binds.iter().map(|b| b.as_str()).zip(values.iter().cloned()));
+                        let out = self.ev(&arm.body, env);
+                        env.truncate(before);
+                        out
+                    }
+                    (None, Some(e)) => self.ev(e, env),
+                    (None, None) => unreachable!("the checker makes every match cover every case"),
+                }
+            }
         }
+    }
+}
+
+/// Digits, optionally followed by a dot and more digits.
+fn is_decimal(s: &str) -> bool {
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    match s.split_once('.') {
+        Some((whole, fraction)) => digits(whole) && digits(fraction),
+        None => digits(s),
     }
 }
 
@@ -285,7 +338,7 @@ fn binary(op: Op, a: Value, b: Value, line: usize) -> Result<Value, Stop> {
         (Op::Mul, F32(a), F32(b)) => finite(line, a * b, "this multiplication"),
         (Op::Div, F32(a), F32(b)) => finite(line, a / b, "this division"),
         (Op::Concat, Text(a), Text(b)) => Ok(Text(a + &b)),
-        (Op::Concat, List(elem, a), List(_, b)) => Ok(List(elem, Rc::new(a.iter().chain(b.iter()).cloned().collect()))),
+        (Op::Concat, List(a), List(b)) => Ok(List(Rc::new(a.iter().chain(b.iter()).cloned().collect()))),
         (Op::Eq, a, b) => Ok(Bool(a == b)),
         (Op::Ne, a, b) => Ok(Bool(a != b)),
         (Op::Lt, Int(a), Int(b)) => Ok(Bool(a < b)),
@@ -324,15 +377,36 @@ fn builtin(name: &str, args: &[Value], line: usize) -> Result<Value, Stop> {
         ("abs", [F32(x)]) => Ok(F32(x.abs())),
         ("sqrt", [F32(x)]) => finite(line, x.sqrt(), "this square root"),
         ("len", [Text(s)]) => Ok(Int(s.chars().count() as i64)),
-        ("len", [List(_, items)]) => Ok(Int(items.len() as i64)),
+        ("len", [List(items)]) => Ok(Int(items.len() as i64)),
         // Positions count from zero. Asking for one that is not there is the spec's mistake.
-        ("at", [List(_, items), Int(i)]) => match usize::try_from(*i).ok().and_then(|i| items.get(i)) {
+        ("at", [List(items), Int(i)]) => match usize::try_from(*i).ok().and_then(|i| items.get(i)) {
             Some(v) => Ok(v.clone()),
             None => fault(line, format!("there is no item {i} in a list of {}", items.len())),
         },
         ("char_at", [Text(s), Int(i)]) => match usize::try_from(*i).ok().and_then(|i| s.chars().nth(i)) {
             Some(c) => Ok(Text(c.to_string())),
             None => fault(line, format!("there is no character {i} in {s:?}")),
+        },
+        // A character's Unicode number, and back.
+        ("code", [Text(s)]) => {
+            let mut chars = s.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) => Ok(Int(c as i64)),
+                _ => fault(line, format!("`code` needs exactly one character, not {s:?}")),
+            }
+        }
+        ("char", [Int(n)]) => match u32::try_from(*n).ok().and_then(char::from_u32) {
+            Some(c) => Ok(Text(c.to_string())),
+            None => fault(line, format!("{n} is not the number of any character")),
+        },
+        // The f32 nearest to a decimal written out in digits, ties to even.
+        ("f32_of" | "fits_f32", [Text(s)]) if !is_decimal(s) => {
+            fault(line, format!("{s:?} is not a decimal number written in digits"))
+        }
+        ("fits_f32", [Text(s)]) => Ok(Bool(s.parse::<f32>().is_ok_and(|x| x.is_finite()))),
+        ("f32_of", [Text(s)]) => match s.parse::<f32>() {
+            Ok(x) if x.is_finite() => Ok(F32(x)),
+            _ => fault(line, format!("{s} is too large to be an f32; ask `fits_f32` first")),
         },
         ("starts_with", [Text(s), Text(p)]) => Ok(Bool(s.starts_with(p.as_str()))),
         ("ends_with", [Text(s), Text(p)]) => Ok(Bool(s.ends_with(p.as_str()))),

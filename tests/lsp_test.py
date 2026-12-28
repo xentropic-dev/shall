@@ -143,6 +143,17 @@ hover = ask("textDocument/hover", {"textDocument": {"uri": uri}, "position": pos
 check("hover on a text term shows its allowed characters",
       'term Row: text, 6..6 chars of ".#"' in hover["contents"]["value"], hover)
 
+# Terms with cases and match.
+cases_spec = (root / "tests/fixtures/cases.req.md").read_text()
+diags = change(cases_spec)
+check("the cases fixture has no diagnostics", diags == [], diags)
+hover = ask("textDocument/hover", {"textDocument": {"uri": uri}, "position": position("Negate(inner)", cases_spec)})
+check("hover on a case shows its term",
+      "term Expr: Number(Small) | Add(Expr, Expr) | Negate(Expr) | Sum(list of Expr)" in hover["contents"]["value"], hover)
+diags = change(cases_spec.replace("      | Negate(inner) -> 0 - value(inner)\n", ""))
+check("a match that misses a case is reported",
+      any("no branch for Negate" in d["message"] for d in diags), diags)
+
 diags = change("# Notes\n\nJust prose, no spec blocks.\n")
 check("a Markdown file with no spec is left alone", diags == [], diags)
 

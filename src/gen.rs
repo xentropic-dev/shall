@@ -140,29 +140,44 @@ fn text_value(ty: &Type, mood: Mood, rng: &mut Rng) -> String {
     }
 }
 
-fn list_value(ty: &Type, elem: Elem, n: i64, mood: Mood, rng: &mut Rng) -> Value {
-    let plain = Type::plain(elem.base());
+fn list_value(ty: &Type, item: &Base, n: i64, mood: Mood, rng: &mut Rng, cases: &Cases, fuel: usize) -> Value {
+    let plain = Type::plain(item.clone());
     let item = ty.elem.as_deref().unwrap_or(&plain);
-    Value::List(elem, Rc::new((0..n.max(0)).map(|_| value(item, mood, rng)).collect()))
+    // Not enough depth left to hold even one item: the list stays empty.
+    let n = if cases.rank(item) > fuel { 0 } else { n.max(0) };
+    Value::List(Rc::new((0..n).map(|_| value(item, mood, rng, cases, fuel)).collect()))
 }
 
-fn value(ty: &Type, mood: Mood, rng: &mut Rng) -> Value {
-    match ty.base {
+/// How deep generated values of terms with cases nest, unless a term needs more.
+const DEPTH: usize = 4;
+
+/// `fuel` is how much deeper cases may still nest. A term that contains
+/// itself would otherwise have no reason to stop.
+fn value(ty: &Type, mood: Mood, rng: &mut Rng, cases: &Cases, fuel: usize) -> Value {
+    match &ty.base {
         Base::Int => Value::Int(int_value(ty, rng)),
         Base::F32 => Value::F32(f32_value(ty, rng)),
         Base::Text => Value::Text(text_value(ty, mood, rng)),
         Base::Bool => Value::Bool(rng.below(2) == 1),
-        Base::List(elem) => {
+        Base::List(item) => {
             let n = count_in(ty, 8, rng);
-            list_value(ty, elem, n, mood, rng)
+            list_value(ty, item, n, mood, rng, cases, fuel)
         }
+        Base::Case(term) => {
+            let fuel = fuel.max(cases.rank(ty));
+            let fitting: Vec<&CaseDef> = cases.of(term).filter(|c| c.rank < fuel).collect();
+            let case = fitting[rng.below(fitting.len() as u64) as usize];
+            let values = case.fields.iter().map(|f| value(f, mood, rng, cases, fuel - 1)).collect();
+            Value::Case(case.name.as_str().into(), Rc::new(values))
+        }
+        Base::Any => Value::List(Rc::new(Vec::new())),
     }
 }
 
 /// Makes some arguments depend on others, because the interesting inputs are
 /// often relationships: a force that is exactly, or one step away from, a
 /// whole multiple of a mass is where rounding decides the answer.
-fn relate(types: &[&Type], vals: &mut [Value], rng: &mut Rng) {
+fn relate(types: &[&Type], vals: &mut [Value], rng: &mut Rng, cases: &Cases) {
     let of = |base: Base| -> Vec<usize> { (0..types.len()).filter(|i| types[*i].base == base).collect() };
     let (floats, ints) = (of(Base::F32), of(Base::Int));
 
@@ -182,7 +197,7 @@ fn relate(types: &[&Type], vals: &mut [Value], rng: &mut Rng) {
             1 => exact.next_down(),
             _ => exact.next_up(),
         };
-        if candidate.is_finite() && types[i].admits(&Value::F32(candidate)) {
+        if candidate.is_finite() && types[i].admits(&Value::F32(candidate), cases) {
             vals[i] = Value::F32(candidate);
         }
     }
@@ -192,22 +207,22 @@ fn relate(types: &[&Type], vals: &mut [Value], rng: &mut Rng) {
         let others: Vec<usize> = ints.iter().copied().filter(|j| *j != i).collect();
         let Value::Int(b) = vals[rng.pick(&others)] else { return };
         let candidate = Value::Int(b.saturating_add(rng.between(-1, 1)));
-        if types[i].admits(&candidate) {
+        if types[i].admits(&candidate, cases) {
             vals[i] = candidate;
         }
     }
 }
 
 /// One set of arguments, all satisfying their terms.
-pub fn args(types: &[&Type], rng: &mut Rng) -> Vec<Value> {
+pub fn args(types: &[&Type], rng: &mut Rng, cases: &Cases) -> Vec<Value> {
     let mut vals: Vec<Value> = types
         .iter()
         .map(|t| {
             let m = mood(rng);
-            value(t, m, rng)
+            value(t, m, rng, cases, DEPTH)
         })
         .collect();
-    relate(types, &mut vals, rng);
+    relate(types, &mut vals, rng, cases);
     vals
 }
 
@@ -219,13 +234,13 @@ fn wrong_count(lo: i64, hi: i64, rng: &mut Rng) -> i64 {
 /// A value that breaks a term: just outside its range, the wrong length, a
 /// character that is not allowed, or a list holding one bad item. None if
 /// the type accepts everything.
-pub fn outside(ty: &Type, rng: &mut Rng) -> Option<Value> {
+pub fn outside(ty: &Type, rng: &mut Rng, cases: &Cases) -> Option<Value> {
     let m = mood(rng);
     let count = match (&ty.lo, &ty.hi) {
         (Some(Value::Int(l)), Some(Value::Int(h))) => Some((*l, *h)),
         _ => None,
     };
-    let broken = match (ty.base, &ty.lo, &ty.hi) {
+    let broken = match (&ty.base, &ty.lo, &ty.hi) {
         (Base::Int, Some(Value::Int(l)), Some(Value::Int(h))) => Value::Int(match rng.below(4) {
             0 => l.saturating_sub(1),
             1 => h.saturating_add(1),
@@ -261,28 +276,28 @@ pub fn outside(ty: &Type, rng: &mut Rng) -> Option<Value> {
             }
         }
         (Base::List(elem), _, _) => {
-            let bad_item = ty.elem.as_deref().and_then(|item| outside(item, rng));
+            let bad_item = ty.elem.as_deref().and_then(|item| outside(item, rng, cases));
             let by_item = bad_item.is_some() && (count.is_none() || rng.chance(0.5));
             if by_item {
                 // The right number of items, with one that breaks its own term.
                 let n = count_in(ty, 8, rng);
-                let Value::List(_, items) = list_value(ty, elem, n, m, rng) else { unreachable!() };
+                let Value::List(items) = list_value(ty, elem, n, m, rng, cases, DEPTH) else { unreachable!() };
                 if items.is_empty() {
                     return None;
                 }
                 let mut items = (*items).clone();
                 let at = rng.below(items.len() as u64) as usize;
                 items[at] = bad_item?;
-                Value::List(elem, Rc::new(items))
+                Value::List(Rc::new(items))
             } else {
                 let (lo, hi) = count?;
-                list_value(ty, elem, wrong_count(lo, hi, rng), m, rng)
+                list_value(ty, elem, wrong_count(lo, hi, rng), m, rng, cases, DEPTH)
             }
         }
         _ => return None,
     };
     // Guard against a "broken" value that happens to be valid.
-    (!ty.admits(&broken)).then_some(broken)
+    (!ty.admits(&broken, cases)).then_some(broken)
 }
 
 /// Every combination of valid arguments, when the types are small enough to list.
@@ -290,7 +305,7 @@ pub fn enumerate(types: &[&Type], limit: u64) -> Option<Vec<Vec<Value>>> {
     let mut domains: Vec<Vec<Value>> = Vec::new();
     let mut total: u64 = 1;
     for t in types {
-        let domain: Vec<Value> = match (t.base, &t.lo, &t.hi) {
+        let domain: Vec<Value> = match (&t.base, &t.lo, &t.hi) {
             (Base::Bool, _, _) => vec![Value::Bool(false), Value::Bool(true)],
             (Base::Int, Some(Value::Int(l)), Some(Value::Int(h))) => {
                 if *h as i128 - *l as i128 + 1 > limit as i128 {

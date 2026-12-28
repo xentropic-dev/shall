@@ -5,9 +5,9 @@ use crate::ast::*;
 use crate::doc::Table;
 use crate::parse::parse_cell;
 
-pub const BUILTINS: [&str; 15] = [
+pub const BUILTINS: [&str; 19] = [
     "floor", "ceil", "trunc", "to_f32", "to_text", "min", "max", "abs", "sqrt", "len", "at", "char_at",
-    "starts_with", "ends_with", "contains",
+    "starts_with", "ends_with", "contains", "code", "char", "f32_of", "fits_f32",
 ];
 
 pub struct Req {
@@ -34,7 +34,10 @@ pub struct Prop {
 }
 
 pub struct Model {
+    /// The file's python blocks, for requirements written `in python`.
+    pub python: String,
     pub terms: Vec<Type>,
+    pub cases: Cases,
     pub reqs: Vec<Req>,
     pub examples: Vec<Example>,
     pub props: Vec<Prop>,
@@ -57,7 +60,11 @@ fn builtin_sig(name: &str, args: &[Base]) -> Option<Result<Base, String>> {
         ("abs", [Int]) => Ok(Int),
         ("abs" | "sqrt", [F32]) => Ok(F32),
         ("len", [Text | List(_)]) => Ok(Int),
-        ("at", [List(elem), Int]) => Ok(elem.base()),
+        ("at", [List(item), Int]) => Ok((**item).clone()),
+        ("code", [Text]) => Ok(Int),
+        ("char", [Int]) => Ok(Text),
+        ("f32_of", [Text]) => Ok(F32),
+        ("fits_f32", [Text]) => Ok(Bool),
         ("char_at", [Text, Int]) => Ok(Text),
         ("starts_with" | "ends_with" | "contains", [Text, Text]) => Ok(Bool),
         (n, _) if BUILTINS.contains(&n) => {
@@ -72,17 +79,15 @@ fn builtin_sig(name: &str, args: &[Base]) -> Option<Result<Base, String>> {
 fn resolve_type(terms: &[Type], name: &str, line: usize) -> Result<Type, Diag> {
     if let Some(inner) = name.strip_prefix("list of ") {
         let elem = resolve_type(terms, inner, line)?;
-        let Some(kind) = elem.base.scalar() else {
-            return Err(Diag::new(line, "a list cannot hold lists"));
-        };
         return Ok(Type {
             name: name.to_string(),
-            base: Base::List(kind),
+            base: Base::list(elem.base.clone()),
             lo: None,
             hi: None,
             line: 0,
             elem: Some(Box::new(elem)),
             alphabet: None,
+            cases: None,
         });
     }
     if let Some(base) = Base::from_name(name) {
@@ -104,7 +109,7 @@ fn term_type(t: &TermDecl, terms: &[Type]) -> Result<Type, Diag> {
             None => {
                 return Err(Diag::new(
                     t.line,
-                    format!("term `{}` must be an int, f32, text, bool or list, not `{}`", t.name, t.base),
+                    format!("term `{}` must be an int, f32, text, bool, a list or cases, not `{}`", t.name, t.base),
                 ))
             }
         }
@@ -120,7 +125,7 @@ fn term_type(t: &TermDecl, terms: &[Type]) -> Result<Type, Diag> {
     }
 
     let Some((lo, hi)) = &t.range else { return Ok(ty) };
-    let ok = match (ty.base, lo, hi) {
+    let ok = match (&ty.base, lo, hi) {
         (Base::Int, Value::Int(l), Value::Int(h)) => l <= h,
         (Base::F32, Value::F32(l), Value::F32(h)) => l <= h,
         (Base::Text | Base::List(_), Value::Int(l), Value::Int(h)) => 0 <= *l && l <= h,
@@ -145,23 +150,44 @@ fn term_type(t: &TermDecl, terms: &[Type]) -> Result<Type, Diag> {
 
 struct Cx<'a> {
     reqs: &'a [Req],
+    cases: &'a Cases,
 }
 
 impl Cx<'_> {
     fn infer(&self, e: &Expr, env: &mut Vec<(String, Base)>) -> Result<Base, Diag> {
         let err = |msg: String| Diag::new(e.line, msg);
         match &e.kind {
+            Kind::Host => Ok(Base::Any),
             Kind::Lit(v) => Ok(v.base()),
             Kind::Var(name) => env
                 .iter()
                 .rev()
                 .find(|(k, _)| k == name)
-                .map(|(_, b)| *b)
-                .ok_or_else(|| err(format!("unknown name `{name}`"))),
+                .map(|(_, b)| b.clone())
+                .or_else(|| {
+                    // A case that carries nothing is written as its bare name.
+                    let case = self.cases.find(name).filter(|c| c.fields.is_empty())?;
+                    Some(Base::Case(case.term.as_str().into()))
+                })
+                .ok_or_else(|| match self.cases.find(name) {
+                    Some(case) => err(format!("`{name}` carries {} values; write them in parentheses", case.fields.len())),
+                    None => err(format!("unknown name `{name}`")),
+                }),
             Kind::Call(name, args) => {
                 let mut bases = Vec::new();
                 for a in args {
                     bases.push(self.infer(a, env)?);
+                }
+                if let Some(case) = self.cases.find(name) {
+                    if bases.len() != case.fields.len() {
+                        return Err(err(format!("`{name}` carries {} values but is given {}", case.fields.len(), bases.len())));
+                    }
+                    for (i, (given, field)) in bases.iter().zip(&case.fields).enumerate() {
+                        if !given.fits(&field.base) {
+                            return Err(err(format!("value {} of `{name}` is {} but is given {given}", i + 1, field.base)));
+                        }
+                    }
+                    return Ok(Base::Case(case.term.as_str().into()));
                 }
                 if let Some(sig) = builtin_sig(name, &bases) {
                     return sig.map_err(err);
@@ -177,30 +203,24 @@ impl Cx<'_> {
                     )));
                 }
                 for (given, (pname, pty)) in bases.iter().zip(&req.params) {
-                    if *given != pty.base {
+                    if !given.fits(&pty.base) {
                         return Err(err(format!(
                             "`{name}` needs {} for `{pname}` but is given {given}",
                             pty.base
                         )));
                     }
                 }
-                Ok(req.ret.base)
+                Ok(req.ret.base.clone())
             }
             Kind::List(items) => {
-                let Some(first) = items.first() else {
-                    return Err(err("an empty list cannot be written as `[]` yet".to_string()));
-                };
-                let base = self.infer(first, env)?;
-                let Some(elem) = base.scalar() else {
-                    return Err(err("a list cannot hold lists".to_string()));
-                };
-                for item in &items[1..] {
-                    let other = self.infer(item, env)?;
-                    if other != base {
-                        return Err(err(format!("every item of a list must be the same type, found {base} and {other}")));
-                    }
+                let mut item = Base::Any;
+                for e in items {
+                    let other = self.infer(e, env)?;
+                    item = item.meet(&other).ok_or_else(|| {
+                        err(format!("every item of a list must be the same type, found {item} and {other}"))
+                    })?;
                 }
-                Ok(Base::List(elem))
+                Ok(Base::list(item))
             }
             Kind::Neg(inner) => match self.infer(inner, env)? {
                 b @ (Base::Int | Base::F32) => Ok(b),
@@ -213,6 +233,7 @@ impl Cx<'_> {
             Kind::Bin(op, l, r) => {
                 let (a, b) = (self.infer(l, env)?, self.infer(r, env)?);
                 let s = op.symbol();
+                let (a, b) = (&a, &b);
                 let mismatch = || {
                     let hint = if matches!((a, b), (Base::Int, Base::F32) | (Base::F32, Base::Int)) {
                         "; convert the int with to_f32, or write the number with a decimal point"
@@ -223,18 +244,18 @@ impl Cx<'_> {
                 };
                 match op {
                     Op::Add | Op::Sub | Op::Mul | Op::Div => {
-                        if a == b && matches!(a, Base::Int | Base::F32) { Ok(a) } else { Err(mismatch()) }
+                        if a == b && matches!(a, Base::Int | Base::F32) { Ok(a.clone()) } else { Err(mismatch()) }
                     }
                     Op::Rem => {
-                        if a == Base::Int && b == Base::Int {
+                        if *a == Base::Int && *b == Base::Int {
                             Ok(Base::Int)
                         } else {
                             Err(err(format!("`%` needs two ints, found {a} and {b}")))
                         }
                     }
                     Op::Concat => {
-                        if a == b && matches!(a, Base::Text | Base::List(_)) {
-                            Ok(a)
+                        if let Some(both) = a.meet(b).filter(|t| matches!(t, Base::Text | Base::List(_))) {
+                            Ok(both)
                         } else {
                             Err(err(format!(
                                 "`++` joins two texts or two lists of the same kind, found {a} and {b}; convert an int with to_text"
@@ -242,13 +263,13 @@ impl Cx<'_> {
                         }
                     }
                     Op::Eq | Op::Ne => {
-                        if a == b { Ok(Base::Bool) } else { Err(mismatch()) }
+                        if a.fits(b) { Ok(Base::Bool) } else { Err(mismatch()) }
                     }
                     Op::Lt | Op::Le | Op::Gt | Op::Ge => {
                         if a == b && matches!(a, Base::Int | Base::F32) { Ok(Base::Bool) } else { Err(mismatch()) }
                     }
                     Op::And | Op::Or | Op::Implies => {
-                        if a == Base::Bool && b == Base::Bool {
+                        if *a == Base::Bool && *b == Base::Bool {
                             Ok(Base::Bool)
                         } else {
                             Err(err(format!("`{s}` needs two bools, found {a} and {b}")))
@@ -262,10 +283,7 @@ impl Cx<'_> {
                     return Err(err(format!("the condition of `if` must be a bool, found {cond}")));
                 }
                 let (a, b) = (self.infer(t, env)?, self.infer(f, env)?);
-                if a != b {
-                    return Err(err(format!("the two branches of `if` give different types: {a} and {b}")));
-                }
-                Ok(a)
+                a.meet(&b).ok_or_else(|| err(format!("the two branches of `if` give different types: {a} and {b}")))
             }
             Kind::Let(name, value, body) => {
                 let v = self.infer(value, env)?;
@@ -274,8 +292,163 @@ impl Cx<'_> {
                 env.pop();
                 out
             }
+            Kind::Match(subject, arms, otherwise) => {
+                let Base::Case(term) = self.infer(subject, env)? else {
+                    return Err(err("`match` needs a value of a term with cases".to_string()));
+                };
+                let mut result = Base::Any;
+                let mut join = |branch: Base, line: usize| {
+                    result = result.meet(&branch).ok_or_else(|| {
+                        Diag::new(line, format!("the branches of `match` give different types: {result} and {branch}"))
+                    })?;
+                    Ok::<(), Diag>(())
+                };
+                let mut seen: Vec<&str> = Vec::new();
+                for arm in arms {
+                    let at = |msg: String| Diag::new(arm.line, msg);
+                    let Some(case) = self.cases.find(&arm.case).filter(|c| *c.term == *term) else {
+                        return Err(at(format!("`{}` is not a case of {term}", arm.case)));
+                    };
+                    if seen.contains(&arm.case.as_str()) {
+                        return Err(at(format!("`{}` has two branches", arm.case)));
+                    }
+                    seen.push(&arm.case);
+                    if arm.binds.len() != case.fields.len() {
+                        return Err(at(format!(
+                            "`{}` carries {} values but this branch names {}",
+                            arm.case,
+                            case.fields.len(),
+                            arm.binds.len()
+                        )));
+                    }
+                    let before = env.len();
+                    env.extend(arm.binds.iter().cloned().zip(case.fields.iter().map(|f| f.base.clone())));
+                    let branch = self.infer(&arm.body, env);
+                    env.truncate(before);
+                    join(branch?, arm.line)?;
+                }
+                match otherwise {
+                    Some(e) => {
+                        let branch = self.infer(e, env)?;
+                        join(branch, e.line)?;
+                    }
+                    None => {
+                        let missing: Vec<&str> =
+                            self.cases.of(&term).map(|c| c.name.as_str()).filter(|c| !seen.contains(c)).collect();
+                        if !missing.is_empty() {
+                            return Err(err(format!(
+                                "this `match` has no branch for {}; add one, or a final `| else -> ...`",
+                                missing.join(", ")
+                            )));
+                        }
+                    }
+                }
+                Ok(result)
+            }
         }
     }
+}
+
+/// Reads the terms: plain ones in order, and ones with cases, which may
+/// refer to each other and to themselves.
+fn read_terms(decls: &[TermDecl], errs: &mut Vec<Diag>) -> (Vec<Type>, Cases) {
+    let mut terms: Vec<Type> = Vec::new();
+    let mut taken: Vec<&str> = Vec::new();
+    fn fresh(taken: &[&str], name: &str, line: usize, errs: &mut Vec<Diag>) -> bool {
+        let ok = Base::from_name(name).is_none() && !taken.contains(&name);
+        if !ok {
+            errs.push(Diag::new(line, format!("`{name}` is already defined")));
+        }
+        ok
+    }
+    let mut kept: Vec<&TermDecl> = Vec::new();
+    for t in decls {
+        if !fresh(&taken, &t.name, t.line, errs) {
+            continue;
+        }
+        taken.push(&t.name);
+        // Terms and cases share one set of names, so a bare `Int(7)` means one thing.
+        let mut ok = true;
+        for c in &t.cases {
+            if !c.name.starts_with(|ch: char| ch.is_ascii_uppercase()) {
+                errs.push(Diag::new(t.line, format!("case `{}` must start with a capital letter", c.name)));
+                ok = false;
+            } else if fresh(&taken, &c.name, t.line, errs) {
+                taken.push(&c.name);
+            } else {
+                ok = false;
+            }
+        }
+        if ok {
+            kept.push(t);
+        }
+    }
+    for t in kept.iter().filter(|t| !t.cases.is_empty()) {
+        let mut ty = Type::plain(Base::Case(t.name.as_str().into()));
+        ty.line = t.line;
+        terms.push(ty);
+    }
+    for t in kept.iter().filter(|t| t.cases.is_empty()) {
+        match term_type(t, &terms) {
+            Ok(ty) => terms.push(ty),
+            Err(d) => errs.push(d),
+        }
+    }
+
+    let mut cases = Cases::default();
+    for t in kept.iter().filter(|t| !t.cases.is_empty()) {
+        let mut written = Vec::new();
+        for c in &t.cases {
+            let fields: Result<Vec<Type>, Diag> = c.fields.iter().map(|f| resolve_type(&terms, f, t.line)).collect();
+            match fields {
+                Ok(fields) => {
+                    written.push(match c.fields.is_empty() {
+                        true => c.name.clone(),
+                        false => format!("{}({})", c.name, c.fields.join(", ")),
+                    });
+                    cases.all.push(CaseDef { name: c.name.clone(), term: t.name.clone(), fields, rank: ENDLESS });
+                }
+                Err(d) => errs.push(d),
+            }
+        }
+        if let Some(ty) = terms.iter_mut().find(|ty| ty.name == t.name) {
+            ty.cases = Some(written.join(" | "));
+        }
+        cases.ranks.push((t.name.clone(), ENDLESS));
+    }
+
+    // How deep the smallest value of each term nests. A term whose every case
+    // holds another value of the term never gets a rank: nothing could be built.
+    loop {
+        let mut changed = false;
+        for i in 0..cases.all.len() {
+            let rank = cases.all[i].fields.iter().map(|f| cases.rank(f)).max().unwrap_or(0);
+            if rank < cases.all[i].rank {
+                cases.all[i].rank = rank;
+                changed = true;
+            }
+        }
+        for i in 0..cases.ranks.len() {
+            let best = cases.of(&cases.ranks[i].0).map(|c| c.rank).min().unwrap_or(ENDLESS);
+            if best != ENDLESS && best + 1 < cases.ranks[i].1 {
+                cases.ranks[i].1 = best + 1;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    for t in kept.iter().filter(|t| !t.cases.is_empty()) {
+        if cases.ranks.iter().any(|(name, rank)| *name == t.name && *rank == ENDLESS) && errs.is_empty() {
+            errs.push(Diag::new(
+                t.line,
+                format!("no value of `{}` could ever be finished: every case holds another one", t.name),
+            ));
+        }
+    }
+    terms.sort_by_key(|t| t.line);
+    (terms, cases)
 }
 
 fn table_examples(t: &Table, reqs: &[Req], errs: &mut Vec<Diag>) -> Vec<ExampleDecl> {
@@ -345,17 +518,7 @@ fn table_examples(t: &Table, reqs: &[Req], errs: &mut Vec<Diag>) -> Vec<ExampleD
 pub fn check(spec: Spec, tables: &[Table]) -> Result<Model, Vec<Diag>> {
     let mut errs = Vec::new();
 
-    let mut terms: Vec<Type> = Vec::new();
-    for t in &spec.terms {
-        if Base::from_name(&t.name).is_some() || terms.iter().any(|x| x.name == t.name) {
-            errs.push(Diag::new(t.line, format!("`{}` is already defined", t.name)));
-            continue;
-        }
-        match term_type(t, &terms) {
-            Ok(ty) => terms.push(ty),
-            Err(d) => errs.push(d),
-        }
-    }
+    let (terms, cases) = read_terms(&spec.terms, &mut errs);
     let resolve = |name: &str, line: usize| resolve_type(&terms, name, line);
     let resolve_all = |names: &[(String, String)], line: usize, errs: &mut Vec<Diag>| {
         let mut out = Vec::new();
@@ -378,6 +541,10 @@ pub fn check(spec: Spec, tables: &[Table]) -> Result<Model, Vec<Diag>> {
 
     let mut reqs: Vec<Req> = Vec::new();
     for r in spec.reqs {
+        if cases.find(&r.name).is_some() || terms.iter().any(|t| t.name == r.name) {
+            errs.push(Diag::new(r.line, format!("`{}` is already a term or a case", r.name)));
+            continue;
+        }
         if BUILTINS.contains(&r.name.as_str()) {
             errs.push(Diag::new(r.line, format!("`{}` is a built-in function and cannot be redefined", r.name)));
             continue;
@@ -397,11 +564,17 @@ pub fn check(spec: Spec, tables: &[Table]) -> Result<Model, Vec<Diag>> {
         }
     }
 
-    let cx = Cx { reqs: &reqs };
+    let cx = Cx { reqs: &reqs, cases: &cases };
     for r in &reqs {
-        let mut env: Vec<(String, Base)> = r.params.iter().map(|(n, t)| (n.clone(), t.base)).collect();
+        if matches!(r.body.kind, Kind::Host) && !cfg!(feature = "bootstrap") {
+            errs.push(Diag::new(
+                r.line,
+                format!("`{}` is written `in python`, which only a build of Shall made to check itself accepts", r.name),
+            ));
+        }
+        let mut env: Vec<(String, Base)> = r.params.iter().map(|(n, t)| (n.clone(), t.base.clone())).collect();
         match cx.infer(&r.body, &mut env) {
-            Ok(b) if b != r.ret.base => errs.push(Diag::new(
+            Ok(b) if !b.fits(&r.ret.base) => errs.push(Diag::new(
                 r.line,
                 format!("`{}` is declared to give {} but its body gives {b}", r.name, r.ret.base),
             )),
@@ -429,15 +602,15 @@ pub fn check(spec: Spec, tables: &[Table]) -> Result<Model, Vec<Diag>> {
             ));
             continue;
         }
-        let float_hint = |want: Base, got: Base| {
-            if want == Base::F32 && got == Base::Int { " (write it with a decimal point, as in 10.0)" } else { "" }
+        let float_hint = |want: &Base, got: &Base| {
+            if *want == Base::F32 && *got == Base::Int { " (write it with a decimal point, as in 10.0)" } else { "" }
         };
         for (arg, (pname, pty)) in ex.args.iter().zip(&req.params) {
             match cx.infer(arg, &mut Vec::new()) {
-                Ok(b) if b != pty.base => {
+                Ok(b) if !b.fits(&pty.base) => {
                     errs.push(Diag::new(
                         ex.line,
-                        format!("`{pname}` is {} but the example gives {b}{}", pty.base, float_hint(pty.base, b)),
+                        format!("`{pname}` is {} but the example gives {b}{}", pty.base, float_hint(&pty.base, &b)),
                     ));
                     continue 'examples;
                 }
@@ -450,14 +623,14 @@ pub fn check(spec: Spec, tables: &[Table]) -> Result<Model, Vec<Diag>> {
         }
         if let Expect::Value(e) = &ex.expect {
             match cx.infer(e, &mut Vec::new()) {
-                Ok(b) if b != req.ret.base => {
+                Ok(b) if !b.fits(&req.ret.base) => {
                     errs.push(Diag::new(
                         ex.line,
                         format!(
                             "`{}` gives {} but the example expects {b}{}",
                             req.name,
                             req.ret.base,
-                            float_hint(req.ret.base, b)
+                            float_hint(&req.ret.base, &b)
                         ),
                     ));
                     continue;
@@ -475,7 +648,7 @@ pub fn check(spec: Spec, tables: &[Table]) -> Result<Model, Vec<Diag>> {
     let mut props = Vec::new();
     for p in spec.props {
         let Some(vars) = resolve_all(&p.vars, p.line, &mut errs) else { continue };
-        let mut env: Vec<(String, Base)> = vars.iter().map(|(n, t)| (n.clone(), t.base)).collect();
+        let mut env: Vec<(String, Base)> = vars.iter().map(|(n, t)| (n.clone(), t.base.clone())).collect();
         match cx.infer(&p.body, &mut env) {
             Ok(Base::Bool) => props.push(Prop { vars, body: p.body, line: p.line }),
             Ok(b) => errs.push(Diag::new(p.line, format!("a property must be true or false, but this one gives {b}"))),
@@ -484,7 +657,7 @@ pub fn check(spec: Spec, tables: &[Table]) -> Result<Model, Vec<Diag>> {
     }
 
     if errs.is_empty() {
-        Ok(Model { terms, reqs, examples, props })
+        Ok(Model { python: String::new(), terms, cases, reqs, examples, props })
     } else {
         errs.sort_by_key(|d| d.line);
         Err(errs)

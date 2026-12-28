@@ -13,6 +13,8 @@ pub struct Table {
 pub struct Doc {
     /// Only the contents of spec blocks, on the same lines as in the file.
     pub source: String,
+    /// Only the contents of python blocks, on the same lines as in the file.
+    pub python: String,
     pub blocks: usize,
     /// The opening and closing fence lines of each spec block.
     pub spec_blocks: Vec<(usize, usize)>,
@@ -96,6 +98,7 @@ fn mentions_in(line: &str, number: usize, out: &mut Vec<(usize, String)>) {
 pub fn read(text: &str) -> Result<Doc, Diag> {
     let mut doc = Doc {
         source: String::new(),
+        python: String::new(),
         blocks: 0,
         spec_blocks: Vec::new(),
         headings: Vec::new(),
@@ -103,8 +106,8 @@ pub fn read(text: &str) -> Result<Doc, Diag> {
         open: Vec::new(),
         mentions: Vec::new(),
     };
-    // (marker character, marker length, is a spec block, opening line)
-    let mut fence: Option<(char, usize, bool, usize)> = None;
+    // (marker character, marker length, what the block holds, opening line)
+    let mut fence: Option<(char, usize, &str, usize)> = None;
     let mut stack: Vec<(usize, String)> = Vec::new();
     let mut examples_for: Option<String> = None;
     let mut table: Option<Table> = None;
@@ -113,30 +116,38 @@ pub fn read(text: &str) -> Result<Doc, Diag> {
         let number = idx + 1;
         let t = raw.trim_start();
 
-        if let Some((marker, len, is_spec, opened)) = fence {
+        if let Some((marker, len, holds, opened)) = fence {
             let run = t.chars().take_while(|c| *c == marker).count();
             if run >= len && t[run..].trim().is_empty() {
-                if is_spec {
+                if holds == "spec" {
                     doc.spec_blocks.push((opened, number));
                 }
                 fence = None;
-            } else if is_spec {
+            } else if holds == "spec" {
                 doc.source.push_str(raw);
+            } else if holds == "python" {
+                doc.python.push_str(raw);
             }
             doc.source.push('\n');
+            doc.python.push('\n');
             continue;
         }
         doc.source.push('\n');
+        doc.python.push('\n');
 
         if t.starts_with("```") || t.starts_with("~~~") {
             let marker = t.chars().next().unwrap();
             let len = t.chars().take_while(|c| *c == marker).count();
             let info = t[len..].trim();
-            let is_spec = info.split_whitespace().next() == Some("spec");
-            if is_spec {
+            let holds = match info.split_whitespace().next() {
+                Some("spec") => "spec",
+                Some("python") => "python",
+                _ => "",
+            };
+            if holds == "spec" {
                 doc.blocks += 1;
             }
-            fence = Some((marker, len, is_spec, number));
+            fence = Some((marker, len, holds, number));
             if let Some(done) = table.take() {
                 doc.tables.push(done);
             }

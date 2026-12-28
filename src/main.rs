@@ -3,9 +3,11 @@ mod check;
 mod doc;
 mod eval;
 mod gen;
+mod host;
 mod lex;
 mod lsp;
 mod parse;
+mod selfcheck;
 mod wire;
 
 use ast::*;
@@ -59,6 +61,8 @@ fn run() -> i32 {
         Some("give" | "eval") => give(&args[1..]),
         Some("decide" | "open") => decide(&args[1..]),
         Some("lsp") => lsp::serve(),
+        // Not in the help: answers docs/reqs/tokenizer.req.md from the real tokenizer.
+        Some("self") => selfcheck::serve(),
         Some("version" | "--version" | "-V") => {
             println!("shall {}", env!("CARGO_PKG_VERSION"));
             0
@@ -132,7 +136,7 @@ struct Loaded {
 
 fn let_names(e: &Expr, out: &mut HashSet<String>) {
     match &e.kind {
-        Kind::Lit(_) | Kind::Var(_) => {}
+        Kind::Lit(_) | Kind::Var(_) | Kind::Host => {}
         Kind::Call(_, args) | Kind::List(args) => args.iter().for_each(|a| let_names(a, out)),
         Kind::Neg(a) | Kind::Not(a) => let_names(a, out),
         Kind::Bin(_, a, b) => {
@@ -149,6 +153,16 @@ fn let_names(e: &Expr, out: &mut HashSet<String>) {
             let_names(a, out);
             let_names(b, out);
         }
+        Kind::Match(subject, arms, otherwise) => {
+            let_names(subject, out);
+            for arm in arms {
+                out.extend(arm.binds.iter().cloned());
+                let_names(&arm.body, out);
+            }
+            if let Some(e) = otherwise {
+                let_names(e, out);
+            }
+        }
     }
 }
 
@@ -158,6 +172,7 @@ fn known_names(m: &Model) -> HashSet<String> {
     known.extend(["int", "f32", "text", "bool", "list", "of", "items", "spec", "result"].map(String::from));
     known.extend(check::BUILTINS.map(String::from));
     known.extend(m.terms.iter().map(|t| t.name.clone()));
+    known.extend(m.cases.all.iter().map(|c| c.name.clone()));
     for r in &m.reqs {
         known.insert(r.name.clone());
         known.extend(r.params.iter().map(|(n, _)| n.clone()));
@@ -189,7 +204,10 @@ pub fn analyze(text: &str) -> Analysis {
         Err(d) => return Analysis { doc: Some(doc), model: None, diags: vec![d] },
     };
     let model = match check::check(spec, &doc.tables) {
-        Ok(m) => m,
+        Ok(mut m) => {
+            m.python = doc.python.clone();
+            m
+        }
         Err(diags) => return Analysis { doc: Some(doc), model: None, diags },
     };
     let known = known_names(&model);
@@ -304,10 +322,10 @@ fn count(n: usize) -> String {
 }
 
 /// All valid inputs if they can be listed, otherwise `cases` generated ones.
-fn inputs(types: &[&Type], cases: usize, rng: &mut Rng) -> (Vec<Vec<Value>>, bool) {
+fn inputs(types: &[&Type], cases: usize, rng: &mut Rng, known: &Cases) -> (Vec<Vec<Value>>, bool) {
     match gen::enumerate(types, 200_000) {
         Some(all) => (all, true),
-        None => ((0..cases).map(|_| gen::args(types, rng)).collect(), false),
+        None => ((0..cases).map(|_| gen::args(types, rng, known)).collect(), false),
     }
 }
 
@@ -409,7 +427,7 @@ fn hold(args: &[String]) -> i32 {
             let types: Vec<&Type> = p.vars.iter().map(|(_, t)| t).collect();
             let names: Vec<&str> = p.vars.iter().map(|(n, _)| n.as_str()).collect();
             let label = format!("{} (line {})", l.doc.section(p.line), p.line);
-            let (all, every) = inputs(&types, o.cases, &mut rng);
+            let (all, every) = inputs(&types, o.cases, &mut rng, &m.cases);
             let limit = (!every && !o.exact).then_some(HOLD_LIMIT);
             let (tried, failure) = sweep(&all, limit, |vals| {
                 let mut env = p.vars.iter().map(|(n, _)| n.as_str()).zip(vals.iter().cloned()).collect();
@@ -436,7 +454,7 @@ fn hold(args: &[String]) -> i32 {
     println!("\nRequirements and definitions");
     for req in &m.reqs {
         let types: Vec<&Type> = req.params.iter().map(|(_, t)| t).collect();
-        let (all, every) = inputs(&types, o.cases, &mut rng);
+        let (all, every) = inputs(&types, o.cases, &mut rng, &m.cases);
         let limit = (!every && !o.exact).then_some(HOLD_LIMIT);
         let (tried, failure) = sweep(&all, limit, |vals| {
             outcome(&it, req, vals).err().map(|why| format!("{}: {why}", show_call(req, vals)))
@@ -475,13 +493,35 @@ struct Case {
 }
 
 /// Reads what the implementation said about one case.
-fn reply_outcome(base: Base, reply: Option<&Json>) -> Result<Outcome, String> {
+/// Reads a value typed on the command line. Unlike the wire format, an f32
+/// here is an ordinary number.
+fn typed(base: &Base, cases: &Cases, j: &Json) -> Option<Value> {
+    let all = |items: &[Json], item: &dyn Fn(usize, &Json) -> Option<Value>| {
+        items.iter().enumerate().map(|(i, each)| item(i, each)).collect::<Option<Vec<Value>>>().map(std::rc::Rc::new)
+    };
+    match base {
+        Base::Int => j.as_i64().map(Value::Int),
+        Base::F32 => j.as_f64().map(|x| Value::F32(x as f32)).filter(|v| matches!(v, Value::F32(x) if x.is_finite())),
+        Base::Text => j.as_str().map(|s| Value::Text(s.to_string())),
+        Base::Bool => j.as_bool().map(Value::Bool),
+        Base::List(item) => all(j.as_array()?, &|_, each| typed(item, cases, each)).map(Value::List),
+        Base::Case(term) => {
+            let (name, values) = j.as_object().filter(|o| o.len() == 1)?.iter().next()?;
+            let case = cases.find(name).filter(|c| *c.term == **term)?;
+            let values = values.as_array().filter(|v| v.len() == case.fields.len())?;
+            all(values, &|i, each| typed(&case.fields[i].base, cases, each)).map(|v| Value::Case(name.as_str().into(), v))
+        }
+        Base::Any => None,
+    }
+}
+
+fn reply_outcome(base: &Base, cases: &Cases, reply: Option<&Json>) -> Result<Outcome, String> {
     let Some(j) = reply else { return Err("no reply".to_string()) };
     if j.get("rejected").and_then(|r| r.as_bool()) == Some(true) {
         return Ok(Outcome::Rejected);
     }
     if let Some(ok) = j.get("ok") {
-        return wire::from_json(base, ok).map(Outcome::Value);
+        return wire::from_json(base, cases, ok).map(Outcome::Value);
     }
     match j.get("error") {
         Some(e) => Err(format!("error: {}", e.as_str().map(String::from).unwrap_or(e.to_string()))),
@@ -546,8 +586,8 @@ fn matching(args: &[String]) -> i32 {
                 // Listing covers the valid inputs; add a few invalid ones per parameter.
                 for i in 0..types.len() {
                     for _ in 0..4 {
-                        if let Some(bad) = gen::outside(types[i], &mut rng) {
-                            let mut vals = gen::args(&types, &mut rng);
+                        if let Some(bad) = gen::outside(types[i], &mut rng, &m.cases) {
+                            let mut vals = gen::args(&types, &mut rng, &m.cases);
                             vals[i] = bad;
                             all.push(vals);
                         }
@@ -556,10 +596,10 @@ fn matching(args: &[String]) -> i32 {
             }
             None => {
                 for _ in 0..o.cases {
-                    let mut vals = gen::args(&types, &mut rng);
+                    let mut vals = gen::args(&types, &mut rng, &m.cases);
                     if !types.is_empty() && rng.chance(0.05) {
                         let i = rng.below(types.len() as u64) as usize;
-                        if let Some(bad) = gen::outside(types[i], &mut rng) {
+                        if let Some(bad) = gen::outside(types[i], &mut rng, &m.cases) {
                             vals[i] = bad;
                         }
                     }
@@ -643,7 +683,7 @@ fn matching(args: &[String]) -> i32 {
         let mut misses: Vec<(String, String, String)> = Vec::new();
         for i in &mine {
             let case = &cases[*i];
-            let got = reply_outcome(req.ret.base, replies[*i].as_ref());
+            let got = reply_outcome(&req.ret.base, &m.cases, replies[*i].as_ref());
             if !matches!(&got, Ok(g) if g.agrees(&case.want)) {
                 let got = got.map(|g| g.to_string()).unwrap_or_else(|why| why);
                 misses.push((show_call(req, &case.args), case.want.to_string(), got));
@@ -711,21 +751,14 @@ fn give(args: &[String]) -> i32 {
     }
     let mut vals = Vec::new();
     for (text, (pname, ty)) in raw.iter().zip(&req.params) {
-        let parsed = match ty.base {
+        let parsed = match &ty.base {
             Base::Int => text.parse().ok().map(Value::Int),
             Base::F32 => text.parse().ok().filter(|x: &f32| x.is_finite()).map(Value::F32),
             Base::Text => Some(Value::Text(text.clone())),
             Base::Bool => text.parse().ok().map(Value::Bool),
-            // A list is written as JSON, for example '["..#", "..."]' or '[1, 2, 3]'.
-            Base::List(elem) => serde_json::from_str::<Json>(text).ok().and_then(|j| {
-                let items = j.as_array()?.iter().map(|item| match elem {
-                    Elem::Int => item.as_i64().map(Value::Int),
-                    Elem::F32 => item.as_f64().map(|x| Value::F32(x as f32)),
-                    Elem::Text => item.as_str().map(|s| Value::Text(s.to_string())),
-                    Elem::Bool => item.as_bool().map(Value::Bool),
-                });
-                Some(Value::List(elem, std::rc::Rc::new(items.collect::<Option<Vec<Value>>>()?)))
-            }),
+            // A list or a case is written as JSON, for example '["..#", "..."]',
+            // '[1, 2, 3]' or '{"Add": [1, 2]}'.
+            base => serde_json::from_str::<Json>(text).ok().and_then(|j| typed(base, &l.model.cases, &j)),
         };
         match parsed {
             Some(v) => vals.push(v),

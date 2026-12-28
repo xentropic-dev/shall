@@ -141,6 +141,7 @@ term NAME: f32, LO..HI
 term NAME: text, LO..HI chars
 term NAME: text, LO..HI chars of "ALLOWED CHARACTERS"
 term NAME: list of TYPE, LO..HI items
+term NAME: CASE(TYPE, ...) | CASE | ...
 
 requirement NAME(PARAM: TYPE, ...) -> TYPE = EXPRESSION
 define      NAME(PARAM: TYPE, ...) -> TYPE = EXPRESSION
@@ -155,24 +156,50 @@ A `requirement` is something implementations must do. A `define` is a
 helper the spec uses to state its requirements; `shall hold` checks it,
 but implementations are never asked for it.
 
-A type is a base type, a term, or `list of` either. Lists cannot hold
-lists.
+A type is a base type, a term, or `list of` any type, including another
+list.
+
+A term can be one of several cases, each carrying its own values. A case
+name starts with a capital letter and is unique in the file. A term may
+contain itself:
+
+```
+term Expr: Number(int) | Add(Expr, Expr) | Negate(Expr)
+
+requirement value(e: Expr) -> int
+  = match e
+      | Number(n)     -> n
+      | Add(a, b)     -> value(a) + value(b)
+      | Negate(inner) -> 0 - value(inner)
+```
+
+`match` takes such a value apart. Each branch names one case and gives a
+name to each of its values. Every case needs a branch, unless the last
+one is `| else -> ...`. A `match` inside a branch needs parentheses
+around it. A case with one branch and several values does the job of a
+record.
 
 Expressions:
 
 | | |
 |---|---|
 | Arithmetic | `+ - * /` on two ints or two f32s, never mixed; `%` on two ints |
-| Text and lists | `++` joins two texts or two lists; `[a, b, c]` writes a list |
-| Comparison | `== != < <= > >=` |
+| Text and lists | `++` joins two texts or two lists; `[a, b, c]` writes a list, `[]` an empty one |
+| Cases | `Add(a, b)` builds one; `match` takes one apart |
+| Comparison | `==` and `!=` on anything; `< <= > >=` on numbers |
 | Logic | `and`, `or`, `not`, `implies` |
 | Choice | `if C then A else B` |
 | Naming | `let X = A in B` |
-| Numbers | `floor ceil trunc to_f32 min max abs sqrt` |
-| Text | `to_text len char_at starts_with ends_with contains` |
+| Numbers | `floor ceil trunc to_f32 min max abs sqrt f32_of fits_f32` |
+| Text | `to_text len char_at starts_with ends_with contains code char` |
 | Lists | `len at` |
 
-`--` starts a comment.
+`--` starts a comment. A number may not run straight into a name:
+`10px` is an error, not ten followed by a name.
+
+`code` gives the Unicode number of a one-character text and `char` goes
+back. `f32_of` gives the f32 nearest to a decimal written out in a text,
+and `fits_f32` says whether there is one.
 
 There are no loops. A requirement or definition may call itself, and
 that is how repetition is written. Each distinct call is computed once
@@ -217,12 +244,39 @@ Reply with the same `id` and one of:
     {"id": 0, "rejected": true}
     {"id": 0, "error": "why this case could not be run"}
 
-Ints, text and bools are plain JSON, and a list is a JSON array. An f32
+Ints, text and bools are plain JSON, and a list is a JSON array. A case
+is an object with one key, its name, holding its values as an array:
+`Add(1, 2)` is `{"Add": [1, 2]}` and a case with no values is
+`{"Unclosed": []}`. An f32
 is always `{"f32": "0x........"}`, its raw 32 bits in hex, in both
 directions, so no number parser can alter it.
 
 The adapters in `examples/rust`, `examples/python` and `examples/go` are
 40 to 70 lines each and serve all five specs.
+
+## Shall checks itself
+
+`docs/reqs` holds requirements for Shall's own parts, starting with the
+tokenizer, and the tool is matched against them like any implementation:
+
+    tests/self_test.sh
+
+Those requirements are written in Python for now:
+
+```
+requirement tokens(source: Source) -> Lexed in python
+```
+
+The body is the Python function of that name in a `python` block of the
+same file. The terms, examples and properties around it are ordinary
+Shall. There are two reasons. The language cannot yet describe all of
+itself, and a requirement run by Shall's evaluator could not catch a
+mistake that evaluator shares, whereas Python shares nothing with it.
+
+This is not a feature of the language. Only a build made with
+`cargo build --features bootstrap` accepts it, released builds do not,
+and the plan is for each file to move to Shall as the language becomes
+able to say it.
 
 ## Editor support
 
@@ -294,8 +348,10 @@ their checksums and `install.sh`.
 - **Properties are tested the same way.** They are proved only by listing
   every input, under the same limit. Handing them to a solver is not
   built.
-- **No records, and no lists of lists.** Values are ints, f32s, text,
-  bools and flat lists of those. A grid is a list of text rows.
+- **No named fields.** The values a case carries are told apart by
+  position.
+- **Match is one level deep.** A branch names one case and its values;
+  it cannot look inside those values or compare them with literals.
 - **No functions as values.** There is no map or filter; working through
   a list means recursing on a position.
 - **A spec that searches is slow to check.** The shortest-path example

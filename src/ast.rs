@@ -17,54 +17,38 @@ impl Diag {
     }
 }
 
-/// What a list can hold. Lists of lists are not supported.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Elem {
-    Int,
-    F32,
-    Text,
-    Bool,
-}
-
-impl Elem {
-    pub fn base(self) -> Base {
-        match self {
-            Elem::Int => Base::Int,
-            Elem::F32 => Base::F32,
-            Elem::Text => Base::Text,
-            Elem::Bool => Base::Bool,
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Int(i64),
     F32(f32),
     Text(String),
     Bool(bool),
-    List(Elem, Rc<Vec<Value>>),
+    List(Rc<Vec<Value>>),
+    /// One case of a term, with the values it carries.
+    Case(Rc<str>, Rc<Vec<Value>>),
 }
 
 impl Value {
+    /// The type of a literal. Lists and cases are typed by the checker instead.
     pub fn base(&self) -> Base {
         match self {
             Value::Int(_) => Base::Int,
             Value::F32(_) => Base::F32,
             Value::Text(_) => Base::Text,
             Value::Bool(_) => Base::Bool,
-            Value::List(elem, _) => Base::List(*elem),
+            Value::List(_) => Base::list(Base::Any),
+            Value::Case(..) => Base::Any,
         }
     }
 
     /// Exact agreement: floats are compared by bit pattern, not numerically.
     pub fn same(&self, other: &Value) -> bool {
+        let all = |a: &[Value], b: &[Value]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.same(y));
         match (self, other) {
             (Value::F32(a), Value::F32(b)) => a.to_bits() == b.to_bits(),
-            (Value::List(_, a), Value::List(_, b)) => {
-                // The same list passed down a recursion is recognised without looking inside.
-                Rc::ptr_eq(a, b) || (a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x.same(y)))
-            }
+            // The same list passed down a recursion is recognised without looking inside.
+            (Value::List(a), Value::List(b)) => Rc::ptr_eq(a, b) || all(a, b),
+            (Value::Case(m, a), Value::Case(n, b)) => m == n && (Rc::ptr_eq(a, b) || all(a, b)),
             _ => self == other,
         }
     }
@@ -79,33 +63,38 @@ impl Value {
             // Only the length: hashing a long list on every call would cost more
             // than the lookup saves, and one question rarely involves many lists
             // of the same length.
-            Value::List(_, items) => (4u8, items.len()).hash(h),
+            Value::List(items) => (4u8, items.len()).hash(h),
+            Value::Case(name, _) => (5u8, name).hash(h),
         }
     }
 }
 
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let joined = |items: &[Value]| items.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", ");
         match self {
             Value::Int(n) => write!(f, "{n}"),
             Value::F32(x) => write!(f, "{x:?}"),
             Value::Text(s) => write!(f, "{s:?}"),
             Value::Bool(b) => write!(f, "{b}"),
-            Value::List(_, items) => {
-                let parts: Vec<String> = items.iter().map(|v| v.to_string()).collect();
-                write!(f, "[{}]", parts.join(", "))
-            }
+            Value::List(items) => write!(f, "[{}]", joined(items)),
+            Value::Case(name, values) if values.is_empty() => write!(f, "{name}"),
+            Value::Case(name, values) => write!(f, "{name}({})", joined(values)),
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Base {
     Int,
     F32,
     Text,
     Bool,
-    List(Elem),
+    List(Rc<Base>),
+    /// A term with cases, by the term's name.
+    Case(Rc<str>),
+    /// What the items of `[]` are: not yet known, so it agrees with anything.
+    Any,
 }
 
 impl Base {
@@ -119,15 +108,22 @@ impl Base {
         }
     }
 
-    /// This type as a list element, unless it is itself a list.
-    pub fn scalar(self) -> Option<Elem> {
-        match self {
-            Base::Int => Some(Elem::Int),
-            Base::F32 => Some(Elem::F32),
-            Base::Text => Some(Elem::Text),
-            Base::Bool => Some(Elem::Bool),
-            Base::List(_) => None,
+    pub fn list(item: Base) -> Base {
+        Base::List(Rc::new(item))
+    }
+
+    /// The one type both can be, or None if they disagree.
+    pub fn meet(&self, other: &Base) -> Option<Base> {
+        match (self, other) {
+            (Base::Any, b) | (b, Base::Any) => Some(b.clone()),
+            (Base::List(a), Base::List(b)) => a.meet(b).map(Base::list),
+            (a, b) if a == b => Some(a.clone()),
+            _ => None,
         }
+    }
+
+    pub fn fits(&self, want: &Base) -> bool {
+        self.meet(want).is_some()
     }
 }
 
@@ -138,7 +134,9 @@ impl fmt::Display for Base {
             Base::F32 => f.write_str("f32"),
             Base::Text => f.write_str("text"),
             Base::Bool => f.write_str("bool"),
-            Base::List(elem) => write!(f, "list of {}", elem.base()),
+            Base::List(item) => write!(f, "list of {item}"),
+            Base::Case(term) => f.write_str(term),
+            Base::Any => f.write_str("anything"),
         }
     }
 }
@@ -157,15 +155,65 @@ pub struct Type {
     pub elem: Option<Box<Type>>,
     /// For a text, the only characters allowed.
     pub alphabet: Option<String>,
+    /// For a term with cases, the cases as written. The cases themselves are in `Cases`.
+    pub cases: Option<String>,
+}
+
+/// One case of a term: `Add(Expr, Expr)`.
+pub struct CaseDef {
+    pub name: String,
+    pub term: String,
+    pub fields: Vec<Type>,
+    /// How deep the smallest value of this case nests.
+    pub rank: usize,
+}
+
+/// Every case of every term. A term may contain itself, so a type refers to
+/// its cases by name and they are looked up here.
+#[derive(Default)]
+pub struct Cases {
+    pub all: Vec<CaseDef>,
+    /// For each term with cases, how deep its smallest value nests.
+    pub ranks: Vec<(String, usize)>,
+}
+
+/// The rank of a term no value of which could ever be finished.
+pub const ENDLESS: usize = usize::MAX;
+
+impl Cases {
+    pub fn find(&self, name: &str) -> Option<&CaseDef> {
+        // Case names start with a capital, which nothing else that can be called does.
+        if !name.starts_with(|c: char| c.is_ascii_uppercase()) {
+            return None;
+        }
+        self.all.iter().find(|c| c.name == name)
+    }
+
+    pub fn of<'a>(&'a self, term: &'a str) -> impl Iterator<Item = &'a CaseDef> {
+        self.all.iter().filter(move |c| c.term == term)
+    }
+
+    /// How deep the smallest value of a type nests: 0 unless it must hold a case.
+    pub fn rank(&self, ty: &Type) -> usize {
+        match &ty.base {
+            Base::Case(term) => self.ranks.iter().find(|(t, _)| **t == **term).map_or(ENDLESS, |(_, r)| *r),
+            // A list may be empty unless its term says otherwise.
+            Base::List(_) => match (&ty.lo, &ty.elem) {
+                (Some(Value::Int(lo)), Some(elem)) if *lo > 0 => self.rank(elem),
+                _ => 0,
+            },
+            _ => 0,
+        }
+    }
 }
 
 impl Type {
     pub fn plain(base: Base) -> Type {
-        let elem = match base {
-            Base::List(e) => Some(Box::new(Type::plain(e.base()))),
+        let elem = match &base {
+            Base::List(item) => Some(Box::new(Type::plain((**item).clone()))),
             _ => None,
         };
-        Type { name: base.to_string(), base, lo: None, hi: None, line: 0, elem, alphabet: None }
+        Type { name: base.to_string(), base, lo: None, hi: None, line: 0, elem, alphabet: None, cases: None }
     }
 
     pub fn bounded(&self) -> bool {
@@ -173,7 +221,7 @@ impl Type {
     }
 
     /// Whether a value of the right base type satisfies the term.
-    pub fn admits(&self, v: &Value) -> bool {
+    pub fn admits(&self, v: &Value, cases: &Cases) -> bool {
         let in_count = |n: usize| match (&self.lo, &self.hi) {
             (Some(Value::Int(l)), Some(Value::Int(h))) => *l <= n as i64 && n as i64 <= *h,
             _ => true,
@@ -185,15 +233,22 @@ impl Type {
                 in_count(s.chars().count())
                     && self.alphabet.as_ref().is_none_or(|allowed| s.chars().all(|c| allowed.contains(c)))
             }
-            (Value::List(_, items), _, _) => {
-                in_count(items.len()) && self.elem.as_ref().is_none_or(|elem| items.iter().all(|v| elem.admits(v)))
+            (Value::List(items), _, _) => {
+                in_count(items.len())
+                    && self.elem.as_ref().is_none_or(|elem| items.iter().all(|v| elem.admits(v, cases)))
             }
+            (Value::Case(name, values), _, _) => cases.find(name).is_some_and(|case| {
+                case.fields.len() == values.len() && case.fields.iter().zip(values.iter()).all(|(f, v)| f.admits(v, cases))
+            }),
             _ => true,
         }
     }
 
     /// The type as written after the colon in a declaration.
     fn written(&self) -> String {
+        if let Some(cases) = &self.cases {
+            return cases.clone();
+        }
         let kind = match (&self.base, &self.elem) {
             (Base::List(_), Some(elem)) => format!("list of {}", elem.name),
             _ => self.base.to_string(),
@@ -217,7 +272,7 @@ impl Type {
     }
 
     pub fn describe(&self) -> String {
-        if self.lo.is_some() || self.alphabet.is_some() || self.line > 0 {
+        if self.cases.is_none() && (self.lo.is_some() || self.alphabet.is_some() || self.line > 0) {
             format!("{} ({})", self.name, self.written())
         } else {
             self.name.clone()
@@ -242,6 +297,20 @@ pub enum Kind {
     Bin(Op, Box<Expr>, Box<Expr>),
     If(Box<Expr>, Box<Expr>, Box<Expr>),
     Let(String, Box<Expr>, Box<Expr>),
+    /// The body is the Python function of the same name in the file's python
+    /// blocks. Only for checking Shall against its own requirements.
+    Host,
+    /// `match e | Case(a, b) -> ... | else -> ...`
+    Match(Box<Expr>, Vec<Arm>, Option<Box<Expr>>),
+}
+
+/// One branch of a match: a case, a name for each of its values, and the result.
+#[derive(Clone, Debug)]
+pub struct Arm {
+    pub case: String,
+    pub binds: Vec<String>,
+    pub body: Expr,
+    pub line: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -287,10 +356,16 @@ impl Op {
 
 // ---- what the parser produces, before names are resolved ----
 
+pub struct CaseDecl {
+    pub name: String,
+    pub fields: Vec<String>,
+}
+
 pub struct TermDecl {
     pub name: String,
-    /// A base type name, or "list of NAME".
+    /// A base type name, or "list of NAME". Empty for a term with cases.
     pub base: String,
+    pub cases: Vec<CaseDecl>,
     pub range: Option<(Value, Value)>,
     pub alphabet: Option<String>,
     pub line: usize,

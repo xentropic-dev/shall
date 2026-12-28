@@ -2,6 +2,7 @@
 
 (requirement) @local.scope
 (definition) @local.scope
+(match_arm) @local.scope
 (property) @local.scope
 (let_expression) @local.scope
 

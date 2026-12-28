@@ -8,6 +8,7 @@
   "term"
   "requirement"
   "define"
+  "match"
   "example"
   "property"
   "for"
@@ -69,6 +70,13 @@
 (term name: (identifier) @type.definition)
 
 (requirement name: (identifier) @function)
+(language) @keyword
+"|" @punctuation.delimiter
+(case name: (identifier) @constructor)
+(match_arm case: (identifier) @constructor)
+(case_names (identifier) @variable.parameter)
+((call function: (identifier) @constructor)
+  (#match? @constructor "^[A-Z]"))
 (definition name: (identifier) @function)
 (example requirement: (identifier) @function.call)
 

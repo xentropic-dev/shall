@@ -161,7 +161,7 @@ fn run_checks(text: &str, doc: &Doc, model: &Model, out: &mut Vec<Json>) {
     for p in &model.props {
         let types: Vec<&Type> = p.vars.iter().map(|(_, t)| t).collect();
         let names: Vec<&str> = p.vars.iter().map(|(n, _)| n.as_str()).collect();
-        let (all, _) = inputs(&types, CASES, &mut rng);
+        let (all, _) = inputs(&types, CASES, &mut rng, &model.cases);
         let (_, failure) = sweep(&all, Some(LIMIT), |vals| {
             let mut env = p.vars.iter().map(|(n, _)| n.as_str()).zip(vals.iter().cloned()).collect();
             match it.eval(&p.body, &mut env) {
@@ -179,7 +179,7 @@ fn run_checks(text: &str, doc: &Doc, model: &Model, out: &mut Vec<Json>) {
 
     for req in &model.reqs {
         let types: Vec<&Type> = req.params.iter().map(|(_, t)| t).collect();
-        let (all, _) = inputs(&types, CASES, &mut rng);
+        let (all, _) = inputs(&types, CASES, &mut rng, &model.cases);
         let (_, failure) = sweep(&all, Some(LIMIT), |vals| {
             outcome(&it, req, vals).err().map(|why| format!("{} has no answer: {why}", show_call(req, vals)))
         });
@@ -222,6 +222,10 @@ fn builtin_help(name: &str) -> Option<(&'static str, &'static str)> {
         "starts_with" => ("starts_with(s: text, prefix: text) -> bool", "Whether `s` begins with `prefix`."),
         "ends_with" => ("ends_with(s: text, suffix: text) -> bool", "Whether `s` ends with `suffix`."),
         "contains" => ("contains(s: text, part: text) -> bool", "Whether `part` appears in `s`."),
+        "code" => ("code(c: text) -> int", "The Unicode number of the one character in `c`."),
+        "char" => ("char(n: int) -> text", "The character whose Unicode number is `n`."),
+        "f32_of" => ("f32_of(digits: text) -> f32", "The f32 nearest to a decimal written in digits, ties to even."),
+        "fits_f32" => ("fits_f32(digits: text) -> bool", "Whether a decimal written in digits is small enough to be an f32."),
         _ => return None,
     })
 }
@@ -243,6 +247,11 @@ fn hover(open: &Open, word: &str) -> Json {
     let (Some(doc), Some(model)) = (&open.analysis.doc, &open.analysis.model) else { return Json::Null };
     if let Some(term) = model.terms.iter().find(|t| t.name == word) {
         return fenced(&term.declaration(), format!("Defined under {}.", doc.section(term.line)));
+    }
+    if let Some(case) = model.cases.find(word) {
+        if let Some(term) = model.terms.iter().find(|t| t.name == case.term) {
+            return fenced(&term.declaration(), format!("A case of {}, defined under {}.", term.name, doc.section(term.line)));
+        }
     }
     if let (Some(sig), Some(req)) = (signature(model, word), model.find(word)) {
         let examples = model.examples.iter().filter(|ex| model.reqs[ex.req].name == word).count();

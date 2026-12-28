@@ -1,0 +1,113 @@
+================================================================================
+Terms with cases
+================================================================================
+
+term Problem: Unexpected | Unclosed
+term Expr:
+  | Number(int)
+  | Add(Expr, Expr)
+  | Sum(list of list of Expr)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (term
+    name: (identifier)
+    cases: (cases
+      (case
+        name: (identifier))
+      (case
+        name: (identifier))))
+  (term
+    name: (identifier)
+    cases: (cases
+      (case
+        name: (identifier)
+        (primitive_type))
+      (case
+        name: (identifier)
+        (type_name
+          (identifier))
+        (type_name
+          (identifier)))
+      (case
+        name: (identifier)
+        (list_type
+          item: (list_type
+            item: (type_name
+              (identifier))))))))
+
+================================================================================
+Match
+================================================================================
+
+define value(e: Expr) -> int
+  = match e
+      | Number(n) -> n
+      | Add(a, b) -> value(a) + value(b)
+      | else -> 0
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (definition
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (type_name
+          (identifier))))
+    result: (primitive_type)
+    body: (match_expression
+      subject: (identifier)
+      (match_arm
+        case: (identifier)
+        names: (case_names
+          (identifier))
+        body: (identifier))
+      (match_arm
+        case: (identifier)
+        names: (case_names
+          (identifier)
+          (identifier))
+        body: (binary_expression
+          left: (call
+            function: (identifier)
+            arguments: (arguments
+              (identifier)))
+          right: (call
+            function: (identifier)
+            arguments: (arguments
+              (identifier)))))
+      (match_arm
+        body: (integer)))))
+
+================================================================================
+A requirement whose body is elsewhere, and an empty list
+================================================================================
+
+requirement tokens(source: Source) -> Lexed in python
+
+example tokens("") = Tokens([])
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (requirement
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (type_name
+          (identifier))))
+    result: (type_name
+      (identifier))
+    language: (language))
+  (example
+    requirement: (identifier)
+    arguments: (arguments
+      (string))
+    expected: (call
+      function: (identifier)
+      arguments: (arguments
+        (list)))))

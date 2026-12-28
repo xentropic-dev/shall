@@ -4,9 +4,9 @@
 use crate::ast::*;
 use crate::lex::{lex, Tok, Token};
 
-const RESERVED: [&str; 18] = [
+const RESERVED: [&str; 19] = [
     "term", "requirement", "define", "example", "property", "for", "all", "if", "then", "else", "let", "in",
-    "and", "or", "not", "implies", "is", "rejected",
+    "and", "or", "not", "implies", "is", "rejected", "match",
 ];
 
 pub fn is_reserved(word: &str) -> bool {
@@ -137,7 +137,29 @@ impl Parser {
     fn term(&mut self, line: usize) -> R<TermDecl> {
         let name = self.name("a term name")?;
         self.sym(":")?;
-        let base = self.type_ref("a type: int, f32, text, bool or a list")?;
+        // term Token: Name(text) | Int(int)      A case starts with a capital.
+        let leading = self.eat_sym("|");
+        if leading || matches!(self.peek(), Tok::Ident(s) if s.starts_with(|c: char| c.is_ascii_uppercase())) {
+            let mut cases = Vec::new();
+            loop {
+                let case = self.name("a case name")?;
+                let mut fields = Vec::new();
+                if self.eat_sym("(") {
+                    loop {
+                        fields.push(self.type_ref("a type or term name")?);
+                        if self.eat_sym(")") {
+                            break;
+                        }
+                        self.sym(",")?;
+                    }
+                }
+                cases.push(CaseDecl { name: case, fields });
+                if !self.eat_sym("|") {
+                    return Ok(TermDecl { name, base: String::new(), cases, range: None, alphabet: None, line });
+                }
+            }
+        }
+        let base = self.type_ref("a type: int, f32, text, bool, a list, or cases")?;
         let mut range = None;
         if self.eat_sym(",") {
             let lo = self.bound()?;
@@ -156,7 +178,7 @@ impl Parser {
             self.i += 1;
             alphabet = Some(allowed);
         }
-        Ok(TermDecl { name, base, range, alphabet, line })
+        Ok(TermDecl { name, base, cases: Vec::new(), range, alphabet, line })
     }
 
     /// A type name, or `list of NAME`.
@@ -164,7 +186,7 @@ impl Parser {
         let name = self.ident(wanted)?;
         if name == "list" && matches!(self.peek(), Tok::Ident(s) if s == "of") {
             self.i += 1;
-            let inner = self.ident("the type of the list's items")?;
+            let inner = self.type_ref("the type of the list's items")?;
             return Ok(format!("list of {inner}"));
         }
         Ok(name)
@@ -202,8 +224,14 @@ impl Parser {
         self.sym(")")?;
         self.sym("->")?;
         let ret = self.type_ref("a result type")?;
-        self.sym("=")?;
-        let body = self.expr()?;
+        // requirement tokens(source: Source) -> Lexed in python
+        let body = if self.eat_word("in") {
+            self.word("python")?;
+            Expr { kind: Kind::Host, line }
+        } else {
+            self.sym("=")?;
+            self.expr()?
+        };
         Ok(ReqDecl { name, params, ret, body, line, helper })
     }
 
@@ -265,6 +293,37 @@ impl Parser {
             self.word("in")?;
             let body = self.expr()?;
             return Ok(Expr { kind: Kind::Let(name, value.into(), body.into()), line });
+        }
+        if self.eat_word("match") {
+            let subject = self.expr()?;
+            let mut arms = Vec::new();
+            let mut otherwise = None;
+            while self.eat_sym("|") {
+                let arm_line = self.line();
+                if self.eat_word("else") {
+                    self.sym("->")?;
+                    otherwise = Some(Box::new(self.expr()?));
+                    break;
+                }
+                let case = self.name("a case name or `else`")?;
+                let mut binds = Vec::new();
+                if self.eat_sym("(") {
+                    loop {
+                        binds.push(self.name("a name for this value")?);
+                        if self.eat_sym(")") {
+                            break;
+                        }
+                        self.sym(",")?;
+                    }
+                }
+                self.sym("->")?;
+                let body = self.expr()?;
+                arms.push(Arm { case, binds, body, line: arm_line });
+            }
+            if arms.is_empty() && otherwise.is_none() {
+                return self.fail("`|` and the first case of the match");
+            }
+            return Ok(Expr { kind: Kind::Match(subject.into(), arms, otherwise), line });
         }
         self.binary(0)
     }

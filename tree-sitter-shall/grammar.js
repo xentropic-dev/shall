@@ -36,9 +36,23 @@ module.exports = grammar({
       'term',
       field('name', $.identifier),
       ':',
-      field('type', choice($.primitive_type, $.list_type)),
-      optional(seq(',', field('range', $.range))),
-      optional(seq('of', field('alphabet', $.string))),
+      choice(
+        seq(
+          field('type', choice($.primitive_type, $.list_type)),
+          optional(seq(',', field('range', $.range))),
+          optional(seq('of', field('alphabet', $.string))),
+        ),
+        field('cases', $.cases),
+      ),
+    ),
+
+    // term Token: Name(text) | Int(int)
+    // A term that is one of several cases, each carrying its own values.
+    cases: $ => seq(optional('|'), $.case, repeat(seq('|', $.case))),
+
+    case: $ => seq(
+      field('name', $.identifier),
+      optional(seq('(', commaSep1($._type), ')')),
     ),
 
     range: $ => seq(
@@ -59,9 +73,14 @@ module.exports = grammar({
       field('parameters', $.parameters),
       '->',
       field('result', $._type),
-      '=',
-      field('body', $._expression),
+      choice(
+        seq('=', field('body', $._expression)),
+        // Only in Shall's own requirements: the body is Python in the same file.
+        seq('in', field('language', $.language)),
+      ),
     ),
+
+    language: _ => 'python',
 
     // define numerals(n: int) -> text = ...
     // Like a requirement, but implementations are not asked to provide it.
@@ -81,7 +100,7 @@ module.exports = grammar({
 
     _type: $ => choice($.primitive_type, $.list_type, $.type_name),
 
-    list_type: $ => seq('list', 'of', field('item', choice($.primitive_type, $.type_name))),
+    list_type: $ => seq('list', 'of', field('item', $._type)),
 
     primitive_type: _ => choice('int', 'f32', 'text', 'bool'),
 
@@ -114,6 +133,7 @@ module.exports = grammar({
     _expression: $ => choice(
       $.if_expression,
       $.let_expression,
+      $.match_expression,
       $.binary_expression,
       $.unary_expression,
       $.call,
@@ -135,6 +155,25 @@ module.exports = grammar({
       'else',
       field('alternative', $._expression),
     )),
+
+    // match token | Name(spelling) -> len(spelling) | else -> 0
+    match_expression: $ => prec.right(seq(
+      'match',
+      field('subject', $._expression),
+      repeat1($.match_arm),
+    )),
+
+    match_arm: $ => prec.right(seq(
+      '|',
+      choice(
+        seq(field('case', $.identifier), optional(field('names', $.case_names))),
+        'else',
+      ),
+      '->',
+      field('body', $._expression),
+    )),
+
+    case_names: $ => seq('(', commaSep1($.identifier), ')'),
 
     let_expression: $ => prec.right(seq(
       'let',
