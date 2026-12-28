@@ -336,3 +336,73 @@ pub fn enumerate(types: &[&Type], limit: u64) -> Option<Vec<Vec<Value>>> {
     }
     Some(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every `*.req.md` file under a folder of the repository.
+    fn specs(folder: &str) -> Vec<std::path::PathBuf> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(folder);
+        let mut found: Vec<_> = std::fs::read_dir(root)
+            .expect("the folder exists")
+            .map(|entry| entry.expect("readable").path())
+            .filter(|path| path.to_string_lossy().ends_with(".req.md"))
+            .collect();
+        found.sort();
+        found
+    }
+
+    /// The generator's two promises, tried on every term used by a
+    /// requirement in the repository's own spec files: a generated value
+    /// satisfies its term, and a value made to break a term breaks it.
+    #[test]
+    fn generated_values_satisfy_their_terms_and_broken_ones_do_not() {
+        let mut files = specs("examples");
+        files.extend(specs("tests/fixtures"));
+        if cfg!(feature = "bootstrap") {
+            files.extend(specs("docs/reqs"));
+        }
+        let (mut made, mut broken) = (0, 0);
+        for file in files {
+            let text = std::fs::read_to_string(&file).expect("readable");
+            let model = crate::analyze(&text).model.unwrap_or_else(|| panic!("{} does not check", file.display()));
+            let mut rng = Rng::new(7);
+            for req in &model.reqs {
+                let types: Vec<&Type> = req.params.iter().map(|(_, t)| t).collect();
+                for _ in 0..2_000 {
+                    for (value, ty) in args(&types, &mut rng, &model.cases).iter().zip(&types) {
+                        assert!(ty.admits(value, &model.cases), "{}: {value} is outside {}", req.name, ty.describe());
+                        made += 1;
+                    }
+                    for ty in &types {
+                        if let Some(value) = outside(ty, &mut rng, &model.cases) {
+                            assert!(!ty.admits(&value, &model.cases), "{}: {value} is inside {}", req.name, ty.describe());
+                            broken += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(made > 10_000 && broken > 1_000, "only {made} made and {broken} broken");
+    }
+
+    /// When every input can be listed, each one is listed exactly once.
+    #[test]
+    fn small_inputs_are_listed_in_full() {
+        let range = |lo: i64, hi: i64| {
+            let mut ty = Type::plain(Base::Int);
+            (ty.lo, ty.hi) = (Some(Value::Int(lo)), Some(Value::Int(hi)));
+            ty
+        };
+        let (a, b, flag) = (range(-2, 2), range(10, 12), Type::plain(Base::Bool));
+        let all = enumerate(&[&a, &b, &flag], 1_000).expect("thirty inputs fit");
+        assert_eq!(all.len(), 5 * 3 * 2);
+        let mut seen: Vec<String> = all.iter().map(|row| format!("{row:?}")).collect();
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), 30, "an input is listed twice");
+        assert!(enumerate(&[&a, &b, &flag], 29).is_none(), "one over the limit");
+        assert!(enumerate(&[&Type::plain(Base::Int)], 1_000).is_none(), "an unranged int cannot be listed");
+    }
+}

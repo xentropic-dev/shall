@@ -266,10 +266,15 @@ matched against them like any implementation:
 | `tokenizer.req.md` | The tokens a piece of source gives, and the value of each number. |
 | `expressions.req.md` | How an expression is written and read back, its type, and its value. This covers the parser's precedence rules, the type checker and the evaluator. |
 | `markdown.req.md` | What is read out of a page: spec and Python blocks, sections, examples tables, open questions and mentions. |
+| `specs.req.md` | The answer a whole small spec gives to a question, through the real parser, checker and evaluator: when an argument is refused by its term, when the spec itself is refused, cases and `match`, one requirement calling another and itself, the longest chain of calls, and that each call is worked out once. |
 
-Not yet covered: terms and whether a value satisfies one, cases and
-`match`, one requirement calling another, how inputs are generated, the
-JSON an implementation is sent, the commands and the language server.
+The input generator is random, so it has no one right answer to match.
+The same script runs tests of what it promises: a generated value
+satisfies its term, and one made to break a term breaks it.
+
+Not yet covered: what the checker's and parser's error messages say,
+properties and examples, the JSON an implementation is sent, the
+commands and the language server.
 
 Source text and Markdown that happen to be valid are too rare to hit by
 chance, so those files generate trees and lists of lines, and a

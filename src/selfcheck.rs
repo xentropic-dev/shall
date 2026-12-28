@@ -4,9 +4,10 @@
 
 use crate::ast::{Base, Cases, Expr, Kind, Op, Value};
 use crate::check::{type_of, Model};
-use crate::eval::Interp;
+use crate::eval::{Interp, Stop};
 use crate::lex::{scan, Problem, Tok, Token};
-use crate::parse::parse_cell;
+use crate::parse::{parse_cell, parse_spec};
+use std::rc::Rc;
 use serde_json::{json, Value as Json};
 use std::io::{BufRead, Write};
 
@@ -363,10 +364,150 @@ fn reading(lines: &Json) -> Result<Json, String> {
     ] }))
 }
 
+// ---- docs/reqs/specs.req.md
+//
+// A whole small spec arrives as the tree that file's `Program` term
+// describes. It is written out as source, and the real parser, checker and
+// evaluator are run on that.
+
+fn int_text(j: &Json) -> Result<String, String> {
+    let (name, p) = case(j)?;
+    let bad = || format!("{j} is not an int expression");
+    let int = |i: usize| p.get(i).ok_or_else(bad).and_then(int_text);
+    let shape = |i: usize| p.get(i).ok_or_else(bad).and_then(shape_text);
+    Ok(match name {
+        "Lit" => p.first().and_then(|v| v.as_i64()).ok_or_else(bad)?.to_string(),
+        "N" => "n".to_string(),
+        "K" => "k".to_string(),
+        "FuelLeft" => "fuel".to_string(),
+        "Plus" => format!("({} + {})", int(0)?, int(1)?),
+        "Minus" => format!("({} - {})", int(0)?, int(1)?),
+        "Times" => format!("({} * {})", int(0)?, int(1)?),
+        "Pick" => format!("(if {} then {} else {})", bool_text(p.first().ok_or_else(bad)?)?, int(1)?, int(2)?),
+        "CallG" => format!("g({}, {}, w, fuel - 1)", int(0)?, shape(1)?),
+        "WordLen" => format!("len(at(w, {}))", int(0)?),
+        "Match" => format!("(match {} | Dot -> {} | Box(k) -> {} | Pair(l, r) -> {})", shape(0)?, int(1)?, int(2)?, int(3)?),
+        "MatchElse" => format!("(match {} | Box(k) -> {} | else -> {})", shape(0)?, int(1)?, int(2)?),
+        _ => return Err(bad()),
+    })
+}
+
+fn shape_text(j: &Json) -> Result<String, String> {
+    let (name, p) = case(j)?;
+    let bad = || format!("{j} is not a shape expression");
+    let shape = |i: usize| p.get(i).ok_or_else(bad).and_then(shape_text);
+    Ok(match name {
+        "S" => "s".to_string(),
+        "L" => "l".to_string(),
+        "R" => "r".to_string(),
+        "MakeDot" => "Dot".to_string(),
+        "MakeBox" => format!("Box({})", int_text(p.first().ok_or_else(bad)?)?),
+        "MakePair" => format!("Pair({}, {})", shape(0)?, shape(1)?),
+        _ => return Err(bad()),
+    })
+}
+
+fn bool_text(j: &Json) -> Result<String, String> {
+    let (name, p) = case(j)?;
+    let bad = || format!("{j} is not a bool expression");
+    let int = |i: usize| p.get(i).ok_or_else(bad).and_then(int_text);
+    let shape = |i: usize| p.get(i).ok_or_else(bad).and_then(shape_text);
+    let both = |i: usize| p.get(i).ok_or_else(bad).and_then(bool_text);
+    Ok(match name {
+        "Less" => format!("({} < {})", int(0)?, int(1)?),
+        "Same" => format!("({} == {})", shape(0)?, shape(1)?),
+        "HasFuel" => "(fuel > 0)".to_string(),
+        "Both" => format!("({} and {})", both(0)?, both(1)?),
+        _ => return Err(bad()),
+    })
+}
+
+fn program_source(j: &Json) -> Result<String, String> {
+    let (_, p) = case(j)?;
+    let bad = || format!("{j} is not a program");
+    let [low, high, letters, flaw, f_body, g_body] = p.as_slice() else { return Err(bad()) };
+    // Two of the ten flaws make f's body something the checker must refuse.
+    let f_text = match (flaw.as_i64(), int_text(f_body)?) {
+        (Some(4), body) => format!("({body} + q)"),
+        (Some(6), body) => format!("({body} + (match s | Dot -> 0))"),
+        (_, body) => body,
+    };
+    let named = "let k = n in let l = s in let r = s in ";
+    let (low, high) = (low.as_i64().ok_or_else(bad)?, high.as_i64().ok_or_else(bad)?);
+    let letters = letters.as_str().ok_or_else(bad)?;
+    Ok(format!(
+        "term Size: int, {low}..{high}\n\
+         term Fuel: int, 0..3\n\
+         term Word: text, 0..2 chars of \"{letters}\"\n\
+         term Words: list of Word, 0..2 items\n\
+         term Shape: Dot | Box(Size) | Pair(Shape, Shape)\n\
+         \n\
+         define g(n: int, s: Shape, w: Words, fuel: Fuel) -> Size\n  = {named}{}\n\
+         \n\
+         requirement f(n: Size, s: Shape, w: Words, fuel: Fuel) -> int\n  = {named}{f_text}\n",
+        int_text(g_body)?,
+    ))
+}
+
+fn shape_value(j: &Json) -> Result<Value, String> {
+    let (name, p) = case(j)?;
+    let bad = || format!("{j} is not a shape");
+    let (name, values) = match name {
+        "VDot" => ("Dot", Vec::new()),
+        "VBox" => ("Box", vec![Value::Int(p.first().and_then(|v| v.as_i64()).ok_or_else(bad)?)]),
+        "VPair" => ("Pair", p.iter().map(shape_value).collect::<Result<Vec<_>, _>>()?),
+        _ => return Err(bad()),
+    };
+    Ok(Value::Case(name.into(), Rc::new(values)))
+}
+
+/// Runs requirement `name` of a spec's source on some arguments, through the
+/// same steps as `shall give`.
+fn ask(source: &str, name: &str, args: &[Value]) -> Json {
+    let model = match parse_spec(source).map_err(|d| vec![d]).and_then(|spec| crate::check::check(spec, &[])) {
+        Ok(model) => model,
+        Err(_) => return json!({ "Refused": [] }),
+    };
+    let Some(req) = model.find(name) else { return json!({ "Refused": [] }) };
+    let result = match Interp::new(&model).invoke(req, args) {
+        Ok(Value::Int(n)) => json!({ "Gives": [n] }),
+        Ok(_) => json!({ "Unknown": [] }),
+        Err(Stop::Rejected(_)) => json!({ "Rejected": [] }),
+        Err(Stop::Fault { .. }) => json!({ "Fault": [] }),
+    };
+    result
+}
+
+const COUNTDOWN: &str = "requirement down(n: int) -> int = if n <= 0 then 0 else 1 + down(n - 1)\n";
+const CLIMB: &str = "requirement climb(n: int) -> int = if n <= 0 then 0 else max(climb(n - 1), climb(n - 1)) + 1\n";
+
+/// None when an argument breaks its term.
+fn specs(requirement: &str, args: &[Json]) -> Result<Option<Json>, String> {
+    let int = |j: &Json, low: i64, high: i64| j.as_i64().filter(|n| (low..=high).contains(n));
+    Ok(match (requirement, args) {
+        ("source", [program]) => Some(json!(program_source(program)?)),
+        ("countdown", [n]) => int(n, 9990, 10010).map(|n| ask(COUNTDOWN, "down", &[Value::Int(n)])),
+        ("climb", [n]) => int(n, 0, 200).map(|n| ask(CLIMB, "climb", &[Value::Int(n)])),
+        ("outcome", [program, n, s, w, fuel]) => {
+            let words: Option<Vec<Value>> = w.as_array().filter(|items| items.len() <= 3).and_then(|items| {
+                let word = |s: &str| s.len() <= 2 && s.chars().all(|c| "ab".contains(c));
+                items.iter().map(|j| j.as_str().filter(|s| word(s)).map(|s| Value::Text(s.to_string()))).collect()
+            });
+            let (Some(n), Some(fuel), Some(words)) = (int(n, 0, 9), int(fuel, 0, 3), words) else { return Ok(None) };
+            let args = [Value::Int(n), shape_value(s)?, Value::List(Rc::new(words)), Value::Int(fuel)];
+            Some(ask(&program_source(program)?, "f", &args))
+        }
+        _ => return Err(format!("no requirement `{requirement}` taking {} arguments", args.len())),
+    })
+}
+
 /// None when an argument breaks its term.
 fn answer(requirement: &str, args: &[Json]) -> Result<Option<Json>, String> {
     if let ("written" | "parsed" | "type_of" | "value_of", [arg]) = (requirement, args) {
         return expression(requirement, arg).map(Some);
+    }
+    if let "source" | "countdown" | "climb" | "outcome" = requirement {
+        return specs(requirement, args);
     }
     match (requirement, args) {
         ("line_text", [line]) => return line_text(line).map(|text| Some(json!(text))),

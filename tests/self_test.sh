@@ -8,6 +8,10 @@ cd "$(dirname "$0")/.."
 cargo build --release --features bootstrap --quiet
 shall=./target/release/shall
 
+# The input generator is random, so there is no one right answer to match.
+# Its promises are tested instead: generated values satisfy their terms.
+cargo test --release --features bootstrap --quiet
+
 for spec in docs/reqs/*.req.md; do
     $shall hold "$spec"
     echo
