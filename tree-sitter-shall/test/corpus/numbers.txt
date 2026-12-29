@@ -1,0 +1,77 @@
+================================================================================
+Bigs and f64s as types
+================================================================================
+
+term Count: big
+term Dozen: big, 0..12
+term Share: f64, 0.0..1.5
+term Box: Holds(big, f64)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (term
+    name: (identifier)
+    type: (primitive_type))
+  (term
+    name: (identifier)
+    type: (primitive_type)
+    range: (range
+      low: (integer)
+      high: (integer)))
+  (term
+    name: (identifier)
+    type: (primitive_type)
+    range: (range
+      low: (float)
+      high: (float)))
+  (term
+    name: (identifier)
+    cases: (cases
+      (case
+        name: (identifier)
+        (primitive_type)
+        (primitive_type)))))
+
+================================================================================
+Bigs and f64s in a definition
+================================================================================
+
+define mean(a: f32, b: list of f64, big: big) -> f64
+  = to_f64(a) + at(b, 0) / to_f64(to_int(big))
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (definition
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (primitive_type))
+      (parameter
+        name: (identifier)
+        type: (list_type
+          item: (primitive_type)))
+      (parameter
+        name: (identifier)
+        type: (primitive_type)))
+    result: (primitive_type)
+    body: (binary_expression
+      left: (call
+        function: (identifier)
+        arguments: (arguments
+          (identifier)))
+      right: (binary_expression
+        left: (call
+          function: (identifier)
+          arguments: (arguments
+            (identifier)
+            (integer)))
+        right: (call
+          function: (identifier)
+          arguments: (arguments
+            (call
+              function: (identifier)
+              arguments: (arguments
+                (identifier)))))))))

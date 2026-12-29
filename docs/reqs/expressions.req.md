@@ -5,9 +5,10 @@ how an expression is written and read, what type it has, and what value
 it gives. The parser, the type checker and the evaluator in the tool are
 matched against it.
 
-The requirements are written in Python, for the reason given in the
-tokenizer's file: Shall cannot yet describe all of itself, and Python
-shares nothing with the code being checked.
+`written`, `parsed` and `type_of` are written in Shall. `value_of` is
+written in Python, for the reason given in the tokenizer's file: Shall
+cannot yet describe all of itself, and Python shares nothing with the
+code being checked.
 
 ## An expression as a tree
 
@@ -57,21 +58,6 @@ def kind(e):
 
 def parts(e):
     return e[kind(e)]
-
-
-PRECEDENCE = {"Implies": 1, "Or": 2, "And": 3,
-              "Eq": 5, "Ne": 5, "Lt": 5, "Le": 5, "Gt": 5, "Ge": 5,
-              "Join": 6, "Add": 7, "Sub": 7, "Mul": 8, "Div": 8, "Rem": 8}
-
-SYMBOL = {"Implies": "implies", "Or": "or", "And": "and",
-          "Eq": "==", "Ne": "!=", "Lt": "<", "Le": "<=", "Gt": ">", "Ge": ">=",
-          "Join": "++", "Add": "+", "Sub": "-", "Mul": "*", "Div": "/", "Rem": "%"}
-
-FUNCTION = {"Min": "min", "Max": "max", "Abs": "abs", "Len": "len", "Floor": "floor",
-            "ToF32": "to_f32", "ToText": "to_text", "CharAt": "char_at", "At": "at",
-            "Sqrt": "sqrt", "Contains": "contains"}
-
-ATOMS = ("Int", "Float", "Bool", "Text", "Var", "Call", "List")
 ```
 
 ## Writing and reading
@@ -93,94 +79,162 @@ of a number are folded into it, so two of them cancel and the tree for
 minus minus 3 comes back as plain 3. Zero has no negative, so minus zero
 comes back as plain zero. The value is the same either way.
 
+The tables first: how strongly each operator binds, and how each
+operator and each function is written.
+
 ```spec
-requirement written(e: Expr) -> text in python
-requirement parsed(e: Expr) -> Expr in python
+term Position: int, 0..3
+
+define precedence(o: Operator) -> int
+  = match o
+      | Implies -> 1
+      | Or      -> 2
+      | And     -> 3
+      | Join    -> 6
+      | Add     -> 7
+      | Sub     -> 7
+      | Mul     -> 8
+      | Div     -> 8
+      | Rem     -> 8
+      | else    -> 5   -- the comparisons
+
+define symbol(o: Operator) -> text
+  = match o
+      | Implies -> "implies"
+      | Or      -> "or"
+      | And     -> "and"
+      | Eq      -> "=="
+      | Ne      -> "!="
+      | Lt      -> "<"
+      | Le      -> "<="
+      | Gt      -> ">"
+      | Ge      -> ">="
+      | Join    -> "++"
+      | Add     -> "+"
+      | Sub     -> "-"
+      | Mul     -> "*"
+      | Div     -> "/"
+      | Rem     -> "%"
+
+define function_name(f: Function) -> text
+  = match f
+      | Min      -> "min"
+      | Max      -> "max"
+      | Abs      -> "abs"
+      | Len      -> "len"
+      | Floor    -> "floor"
+      | ToF32    -> "to_f32"
+      | ToText   -> "to_text"
+      | CharAt   -> "char_at"
+      | At       -> "at"
+      | Sqrt     -> "sqrt"
+      | Contains -> "contains"
 ```
 
-```python
-def in_parentheses(e, bare):
-    return write(e) if bare else "(" + write(e) + ")"
+An atom never needs parentheses. The definitions after `is_atom` say
+when something else can go without them: after a minus sign, after
+`not`, and on one side of an operator. The tighter side of an operator
+must bind more tightly than the operator itself: the right of most, the
+left of `implies`.
 
+```spec
+define is_atom(e: Expr) -> bool
+  = match e
+      | Int(n)        -> true
+      | Float(n)      -> true
+      | Bool(b)       -> true
+      | Text(w)       -> true
+      | Var(w)        -> true
+      | Call(f, args) -> true
+      | List(args)    -> true
+      | else          -> false
 
-def operand(e, parent, tighter):
-    """One side of an operator. The tighter side must bind more tightly than
-    the operator itself: the right of most, the left of implies."""
-    k = kind(e)
-    if k == "Neg":
-        bare = True
-    elif k == "Not":
-        bare = parent <= 3
-    elif k == "Bin":
-        own = PRECEDENCE[kind(parts(e)[0])]
-        bare = own > parent or (own == parent and not tighter)
-    else:
-        bare = k in ATOMS
-    return in_parentheses(e, bare)
+define bare_after_minus(e: Expr) -> bool
+  = match e
+      | Neg(x) -> true
+      | else   -> is_atom(e)
 
+define bare_after_not(e: Expr) -> bool
+  = match e
+      | Neg(x)       -> true
+      | Not(x)       -> true
+      | Bin(o, l, r) -> precedence(o) >= 5
+      | else         -> is_atom(e)
 
-def write(e):
-    k, p = kind(e), parts(e)
-    if k == "Int":
-        return str(p[0])
-    if k == "Float":
-        return str(p[0]) + ".5"
-    if k == "Bool":
-        return "true" if p[0] else "false"
-    if k == "Text":
-        return '"' + p[0] + '"'
-    if k == "Var":
-        return p[0]
-    if k == "Neg":
-        inner = in_parentheses(p[0], kind(p[0]) in ATOMS or kind(p[0]) == "Neg")
-        # Two minus signs side by side would start a comment.
-        return "-" + (" " if inner.startswith("-") else "") + inner
-    if k == "Not":
-        inner = p[0]
-        bare = (kind(inner) in ATOMS or kind(inner) in ("Neg", "Not")
-                or (kind(inner) == "Bin" and PRECEDENCE[kind(parts(inner)[0])] >= 5))
-        return "not " + in_parentheses(inner, bare)
-    if k == "Bin":
-        name = kind(p[0])
-        right = name == "Implies"
-        return (operand(p[1], PRECEDENCE[name], right) + " " + SYMBOL[name] + " "
-                + operand(p[2], PRECEDENCE[name], not right))
-    if k == "If":
-        return "if " + write(p[0]) + " then " + write(p[1]) + " else " + write(p[2])
-    if k == "Let":
-        return "let " + p[0] + " = " + write(p[1]) + " in " + write(p[2])
-    if k == "Call":
-        return FUNCTION[kind(p[0])] + "(" + ", ".join(write(a) for a in p[1]) + ")"
-    if k == "List":
-        return "[" + ", ".join(write(a) for a in p[0]) + "]"
+define bare_operand(e: Expr, parent: int, tighter: bool) -> bool
+  = match e
+      | Neg(x)       -> true
+      | Not(x)       -> parent <= 3
+      | Bin(o, l, r) -> precedence(o) > parent or (precedence(o) == parent and not tighter)
+      | else         -> is_atom(e)
 
+define in_parentheses(e: Expr, bare: bool) -> text
+  = if bare then written(e) else "(" ++ written(e) ++ ")"
 
-def written(e):
-    return write(e)
+define operand(e: Expr, parent: int, tighter: bool) -> text
+  = in_parentheses(e, bare_operand(e, parent, tighter))
 
+-- Two minus signs side by side would start a comment.
+define minus(inner: text) -> text
+  = "-" ++ (if starts_with(inner, "-") then " " else "") ++ inner
 
-def parsed(e):
-    k, p = kind(e), parts(e)
-    if k == "Neg":
-        inner = parsed(p[0])
-        if inner == {"Int": [0]}:
-            return inner
-        if kind(inner) == "Neg" and kind(parts(inner)[0]) in ("Int", "Float"):
-            return parts(inner)[0]
-        return {"Neg": [inner]}
-    if k == "Not":
-        return {k: [parsed(p[0])]}
-    if k == "Bin":
-        return {k: [p[0], parsed(p[1]), parsed(p[2])]}
-    if k == "If":
-        return {k: [parsed(p[0]), parsed(p[1]), parsed(p[2])]}
-    if k == "Let":
-        return {k: [p[0], parsed(p[1]), parsed(p[2])]}
-    if k == "Call":
-        return {k: [p[0], [parsed(a) for a in p[1]]]}
-    if k == "List":
-        return {k: [[parsed(a) for a in p[0]]]}
-    return e
+-- The arguments from position i on, with ", " between them.
+define joined(args: Args, i: Position) -> text
+  = if i >= len(args) then ""
+    else written(at(args, i))
+         ++ (if i + 1 < len(args) then ", " else "")
+         ++ joined(args, i + 1)
+
+requirement written(e: Expr) -> text
+  = match e
+      | Int(n)        -> to_text(n)
+      | Float(n)      -> to_text(n) ++ ".5"
+      | Bool(b)       -> if b then "true" else "false"
+      | Text(w)       -> "\"" ++ w ++ "\""
+      | Var(w)        -> w
+      | Neg(x)        -> minus(in_parentheses(x, bare_after_minus(x)))
+      | Not(x)        -> "not " ++ in_parentheses(x, bare_after_not(x))
+      | Bin(o, l, r)  -> operand(l, precedence(o), o == Implies)
+                         ++ " " ++ symbol(o) ++ " "
+                         ++ operand(r, precedence(o), o != Implies)
+      | If(c, t, f)   -> "if " ++ written(c) ++ " then " ++ written(t) ++ " else " ++ written(f)
+      | Let(w, v, b)  -> "let " ++ w ++ " = " ++ written(v) ++ " in " ++ written(b)
+      | Call(f, args) -> function_name(f) ++ "(" ++ joined(args, 0) ++ ")"
+      | List(args)    -> "[" ++ joined(args, 0) ++ "]"
+```
+
+`parsed` reads every part of a tree, and folds a minus sign once what is
+under it has been read.
+
+```spec
+define is_number(e: Expr) -> bool
+  = match e
+      | Int(n)   -> true
+      | Float(n) -> true
+      | else     -> false
+
+-- What the parser gives for a minus sign in front of a tree it has read.
+define negated(inner: Expr) -> Expr
+  = if inner == Int(0) then inner
+    else (match inner
+            | Neg(x) -> if is_number(x) then x else Neg(inner)
+            | else   -> Neg(inner))
+
+-- The arguments from position i on, each as the parser gives it.
+define parsed_from(args: Args, i: Position) -> Args
+  = if i >= len(args) then []
+    else [parsed(at(args, i))] ++ parsed_from(args, i + 1)
+
+requirement parsed(e: Expr) -> Expr
+  = match e
+      | Neg(x)        -> negated(parsed(x))
+      | Not(x)        -> Not(parsed(x))
+      | Bin(o, l, r)  -> Bin(o, parsed(l), parsed(r))
+      | If(c, t, f)   -> If(parsed(c), parsed(t), parsed(f))
+      | Let(w, v, b)  -> Let(w, parsed(v), parsed(b))
+      | Call(f, args) -> Call(f, parsed_from(args, 0))
+      | List(args)    -> List(parsed_from(args, 0))
+      | else          -> e
 ```
 
 ```spec
@@ -219,8 +273,6 @@ the expression ill typed.
 term Type: TInt | TF32 | TText | TBool | TList(Type) | TAny
 
 term Checked: Well(Type) | IllTyped
-
-requirement type_of(e: Expr) -> Checked in python
 ```
 
 The rules:
@@ -237,6 +289,206 @@ The rules:
 - Every item of a list has the same type. The items of an empty list are
   `TAny`, which agrees with any type.
 - A function needs the number and types of arguments it is declared with.
+
+Two types agree when there is one type both can be, and `meet` gives it.
+`TAny` can be any type, and two lists agree when their items do. So an
+empty list agrees with a list of ints, and the two together are a list
+of ints. When there is no such type, `meet` gives `IllTyped`.
+
+```spec
+term Pair: Both(Type, Type)
+
+define meet(a: Type, b: Type) -> Checked
+  = match Both(a, b)
+      | Both(TAny, t)            -> Well(t)
+      | Both(t, TAny)            -> Well(t)
+      | Both(TList(x), TList(y)) -> let Well(item) = meet(x, y) else IllTyped in
+                                    Well(TList(item))
+      | else                     -> well_if(a == b, a)
+
+define well_if(ok: bool, t: Type) -> Checked
+  = if ok then Well(t) else IllTyped
+
+define is_numeric(t: Type) -> bool
+  = match t
+      | TInt | TF32 -> true
+      | else        -> false
+
+-- What `++` can join, and what `len` can measure.
+define has_length(t: Type) -> bool
+  = match t
+      | TText | TList(_) -> true
+      | else             -> false
+```
+
+An operator is given the types of its two sides. The arithmetic and the
+ordering comparisons want the very same type on both sides, so a value
+whose type is `TAny` will not do for them. `++`, `==` and `!=` only want
+the two sides to agree.
+
+```spec
+define operator_type(o: Operator, a: Type, b: Type) -> Checked
+  = match o
+      | Add | Sub | Mul | Div -> well_if(a == b and is_numeric(a), a)
+      | Rem                   -> well_if(a == TInt and b == TInt, TInt)
+      | Join                  -> let Well(both) = meet(a, b) else IllTyped in
+                                 well_if(has_length(both), both)
+      | Eq | Ne               -> let Well(_) = meet(a, b) else IllTyped in
+                                 Well(TBool)
+      | Lt | Le | Gt | Ge     -> well_if(a == b and is_numeric(a), TBool)
+      | Implies | Or | And    -> well_if(a == TBool and b == TBool, TBool)
+```
+
+A function is given the types of its arguments, in order. Most functions
+take one fixed list of types. `min`, `max` and `abs` work on ints and on
+f32s and give what they were given, `len` measures a text or any list,
+and `at` gives an item of whatever list it is handed.
+
+```spec
+term Types: list of Type, 0..3 items
+
+define declared(given: Types, takes: Types, gives: Type) -> Checked
+  = well_if(given == takes, gives)
+
+define function_type(f: Function, given: Types) -> Checked
+  = match f
+      | Min | Max -> if given == [TInt, TInt] or given == [TF32, TF32]
+                     then Well(at(given, 0)) else IllTyped
+      | Abs       -> if given == [TInt] or given == [TF32]
+                     then Well(at(given, 0)) else IllTyped
+      | Len       -> if len(given) == 1 and has_length(at(given, 0))
+                     then Well(TInt) else IllTyped
+      | At        -> if len(given) == 2 and at(given, 1) == TInt
+                     then (let TList(item) = at(given, 0) else IllTyped in Well(item))
+                     else IllTyped
+      | Floor     -> declared(given, [TF32], TInt)
+      | ToF32     -> declared(given, [TInt], TF32)
+      | ToText    -> declared(given, [TInt], TText)
+      | CharAt    -> declared(given, [TText, TInt], TText)
+      | Sqrt      -> declared(given, [TF32], TF32)
+      | Contains  -> declared(given, [TText, TText], TBool)
+```
+
+The names an expression may use are kept as a list, the newest first. A
+`let` puts its name at the front, so a name is looked for from the front
+and the newest of two with the same letter is the one found.
+
+```spec
+term Name: Named(name: Word, type: Type)
+
+define given_names() -> list of Name
+  = [Named("a", TInt), Named("b", TText), Named("c", TBool)]
+
+define type_named(w: Word, names: list of Name) -> Checked
+  = if len(names) == 0 then IllTyped
+    else if at(names, 0).name == w then Well(at(names, 0).type)
+    else type_named(w, slice(names, 1, len(names)))
+```
+
+`type_in` gives the type of an expression among some names. A part that
+is ill typed makes the whole ill typed: each `let` that ends in
+`else IllTyped` passes that up. The two definitions before it work
+through arguments from position i on. `types_from` gives the type of each, for a
+function. `item_type` gives the one type they all agree on, starting
+from the type agreed so far, for a list.
+
+```spec
+term Several: Each(Types) | SomeIll
+
+define types_from(args: Args, i: Position, names: list of Name) -> Several
+  = if i >= len(args) then Each([])
+    else let Well(t) = type_in(at(args, i), names) else SomeIll in
+         let Each(rest) = types_from(args, i + 1, names) else SomeIll in
+         Each([t] ++ rest)
+
+define item_type(args: Args, i: Position, so_far: Type, names: list of Name) -> Checked
+  = if i >= len(args) then Well(so_far)
+    else let Well(t) = type_in(at(args, i), names) else IllTyped in
+         let Well(both) = meet(so_far, t) else IllTyped in
+         item_type(args, i + 1, both, names)
+
+define type_in(e: Expr, names: list of Name) -> Checked
+  = match e
+      | Int(_)        -> Well(TInt)
+      | Float(_)      -> Well(TF32)
+      | Bool(_)       -> Well(TBool)
+      | Text(_)       -> Well(TText)
+      | Var(w)        -> type_named(w, names)
+      | Bin(o, l, r)  -> let Well(a) = type_in(l, names) else IllTyped in
+                         let Well(b) = type_in(r, names) else IllTyped in
+                         operator_type(o, a, b)
+      | Not(x)        -> well_if(type_in(x, names) == Well(TBool), TBool)
+      | Neg(x)        -> let Well(t) = type_in(x, names) else IllTyped in
+                         well_if(is_numeric(t), t)
+      | If(c, t, f)   -> let Well(TBool) = type_in(c, names) else IllTyped in
+                         let Well(a) = type_in(t, names) else IllTyped in
+                         let Well(b) = type_in(f, names) else IllTyped in
+                         meet(a, b)
+      | Let(w, v, b)  -> let Well(t) = type_in(v, names) else IllTyped in
+                         type_in(b, [Named(w, t)] ++ names)
+      | List(args)    -> let Well(item) = item_type(args, 0, TAny, names) else IllTyped in
+                         Well(TList(item))
+      | Call(f, args) -> let Each(given) = types_from(args, 0, names) else IllTyped in
+                         function_type(f, given)
+
+requirement type_of(e: Expr) -> Checked
+  = type_in(e, given_names())
+```
+
+```spec
+example type_of(Bin(Add, Var("a"), Int(1))) = Well(TInt)
+example type_of(Bin(Add, Var("a"), Float(1))) = IllTyped
+example type_of(Bin(Join, Var("b"), Text("a"))) = Well(TText)
+example type_of(Bin(Join, List([]), List([Int(1)]))) = Well(TList(TInt))
+example type_of(Bin(Join, List([]), List([]))) = Well(TList(TAny))
+example type_of(List([Int(1), Text("a")])) = IllTyped
+example type_of(List([List([]), List([Bool(true)])])) = Well(TList(TList(TBool)))
+example type_of(If(Var("c"), Int(1), Float(1))) = IllTyped
+example type_of(Let("c", Int(1), Bin(Add, Var("c"), Var("a")))) = Well(TInt)
+example type_of(Call(Min, [Int(1)])) = IllTyped
+example type_of(Call(At, [List([Float(1)]), Var("a")])) = Well(TF32)
+example type_of(Bin(Lt, Var("b"), Var("b"))) = IllTyped
+example type_of(Bin(Eq, Var("b"), Var("b"))) = Well(TBool)
+```
+
+## Values
+
+A well-typed expression either gives a value or goes wrong. The given
+names hold 3, "ab" and true.
+
+```spec
+term V: VInt(int) | VF32(f32) | VText(text) | VBool(bool) | VList(list of V)
+
+term Outcome: Gives(V) | Fault | Ill
+
+requirement value_of(e: Expr) -> Outcome in python
+```
+
+The rules:
+
+- An int is a 64-bit signed integer. A result that does not fit is a
+  fault. Integer `/` rounds toward zero and `%` takes the sign of its
+  left side. Dividing by zero is a fault.
+- An f32 is IEEE 754 single precision. Each operation is rounded on its
+  own, to nearest, ties to even. A result that is infinite or not a
+  number is a fault.
+- `and`, `or` and `implies` work out their right side only when the left
+  does not settle the answer, and an `if` works out only the branch it
+  takes. A fault in a part that is not worked out does not count.
+- `at` and `char_at` count from zero, and asking for a place that is not
+  there is a fault.
+- `min` and `max` of two f32s give the second only when it is strictly
+  smaller, or strictly larger.
+
+The Python does f32 arithmetic in double precision and rounds each
+result to single. For `+`, `-`, `*`, `/` and the square root, that gives
+exactly the correctly rounded single-precision result.
+
+An ill-typed expression has no value, so `value_of` must first tell
+whether its expression is well typed. Python cannot call a requirement
+written in Shall, so it keeps a copy of the type rules, in which a type
+is a word, or a pair for a list. The property at the end of this section
+says the copy and `type_of` agree on which expressions are ill typed.
 
 ```python
 class Ill(Exception):
@@ -337,69 +589,7 @@ def infer(e, names):
 
 
 GIVEN_TYPES = {"a": "int", "b": "text", "c": "bool"}
-
-
-def type_tree(t):
-    if is_list(t):
-        return {"TList": [type_tree(t[1])]}
-    return {{"int": "TInt", "f32": "TF32", "text": "TText", "bool": "TBool", "any": "TAny"}[t]: []}
-
-
-def type_of(e):
-    try:
-        return {"Well": [type_tree(infer(e, GIVEN_TYPES))]}
-    except Ill:
-        return {"IllTyped": []}
 ```
-
-```spec
-example type_of(Bin(Add, Var("a"), Int(1))) = Well(TInt)
-example type_of(Bin(Add, Var("a"), Float(1))) = IllTyped
-example type_of(Bin(Join, Var("b"), Text("a"))) = Well(TText)
-example type_of(Bin(Join, List([]), List([Int(1)]))) = Well(TList(TInt))
-example type_of(Bin(Join, List([]), List([]))) = Well(TList(TAny))
-example type_of(List([Int(1), Text("a")])) = IllTyped
-example type_of(List([List([]), List([Bool(true)])])) = Well(TList(TList(TBool)))
-example type_of(If(Var("c"), Int(1), Float(1))) = IllTyped
-example type_of(Let("c", Int(1), Bin(Add, Var("c"), Var("a")))) = Well(TInt)
-example type_of(Call(Min, [Int(1)])) = IllTyped
-example type_of(Call(At, [List([Float(1)]), Var("a")])) = Well(TF32)
-example type_of(Bin(Lt, Var("b"), Var("b"))) = IllTyped
-example type_of(Bin(Eq, Var("b"), Var("b"))) = Well(TBool)
-```
-
-## Values
-
-A well-typed expression either gives a value or goes wrong. The given
-names hold 3, "ab" and true.
-
-```spec
-term V: VInt(int) | VF32(f32) | VText(text) | VBool(bool) | VList(list of V)
-
-term Outcome: Gives(V) | Fault | Ill
-
-requirement value_of(e: Expr) -> Outcome in python
-```
-
-The rules:
-
-- An int is a 64-bit signed integer. A result that does not fit is a
-  fault. Integer `/` rounds toward zero and `%` takes the sign of its
-  left side. Dividing by zero is a fault.
-- An f32 is IEEE 754 single precision. Each operation is rounded on its
-  own, to nearest, ties to even. A result that is infinite or not a
-  number is a fault.
-- `and`, `or` and `implies` work out their right side only when the left
-  does not settle the answer, and an `if` works out only the branch it
-  takes. A fault in a part that is not worked out does not count.
-- `at` and `char_at` count from zero, and asking for a place that is not
-  there is a fault.
-- `min` and `max` of two f32s give the second only when it is strictly
-  smaller, or strictly larger.
-
-The Python does f32 arithmetic in double precision and rounds each
-result to single. For `+`, `-`, `*`, `/` and the square root, that gives
-exactly the correctly rounded single-precision result.
 
 ```python
 import math

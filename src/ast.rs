@@ -1,5 +1,6 @@
 //! The data the rest of the tool passes around: values, types and syntax trees.
 
+use crate::big::Big;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -21,6 +22,9 @@ impl Diag {
 pub enum Value {
     Int(i64),
     F32(f32),
+    /// A whole number of any size.
+    Big(Big),
+    F64(f64),
     Text(String),
     Bool(bool),
     List(Rc<Vec<Value>>),
@@ -34,6 +38,8 @@ impl Value {
         match self {
             Value::Int(_) => Base::Int,
             Value::F32(_) => Base::F32,
+            Value::Big(_) => Base::Big,
+            Value::F64(_) => Base::F64,
             Value::Text(_) => Base::Text,
             Value::Bool(_) => Base::Bool,
             Value::List(_) => Base::list(Base::Any),
@@ -46,6 +52,7 @@ impl Value {
         let all = |a: &[Value], b: &[Value]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.same(y));
         match (self, other) {
             (Value::F32(a), Value::F32(b)) => a.to_bits() == b.to_bits(),
+            (Value::F64(a), Value::F64(b)) => a.to_bits() == b.to_bits(),
             // The same list passed down a recursion is recognised without looking inside.
             (Value::List(a), Value::List(b)) => Rc::ptr_eq(a, b) || all(a, b),
             (Value::Case(m, a), Value::Case(n, b)) => m == n && (Rc::ptr_eq(a, b) || all(a, b)),
@@ -65,6 +72,8 @@ impl Value {
             // of the same length.
             Value::List(items) => (4u8, items.len()).hash(h),
             Value::Case(name, _) => (5u8, name).hash(h),
+            Value::Big(n) => (6u8, n).hash(h),
+            Value::F64(x) => (7u8, x.to_bits()).hash(h),
         }
     }
 }
@@ -75,6 +84,8 @@ impl fmt::Display for Value {
         match self {
             Value::Int(n) => write!(f, "{n}"),
             Value::F32(x) => write!(f, "{x:?}"),
+            Value::Big(n) => write!(f, "{n}"),
+            Value::F64(x) => write!(f, "{x:?}"),
             Value::Text(s) => write!(f, "{s:?}"),
             Value::Bool(b) => write!(f, "{b}"),
             Value::List(items) => write!(f, "[{}]", joined(items)),
@@ -88,6 +99,9 @@ impl fmt::Display for Value {
 pub enum Base {
     Int,
     F32,
+    /// A whole number of any size.
+    Big,
+    F64,
     Text,
     Bool,
     List(Rc<Base>),
@@ -102,6 +116,8 @@ impl Base {
         match name {
             "int" => Some(Base::Int),
             "f32" => Some(Base::F32),
+            "big" => Some(Base::Big),
+            "f64" => Some(Base::F64),
             "text" => Some(Base::Text),
             "bool" => Some(Base::Bool),
             _ => None,
@@ -132,6 +148,8 @@ impl fmt::Display for Base {
         match self {
             Base::Int => f.write_str("int"),
             Base::F32 => f.write_str("f32"),
+            Base::Big => f.write_str("big"),
+            Base::F64 => f.write_str("f64"),
             Base::Text => f.write_str("text"),
             Base::Bool => f.write_str("bool"),
             Base::List(item) => write!(f, "list of {item}"),
@@ -164,6 +182,8 @@ pub struct CaseDef {
     pub name: String,
     pub term: String,
     pub fields: Vec<Type>,
+    /// The name of each value, if the case names them. Empty if it does not.
+    pub names: Vec<String>,
     /// How deep the smallest value of this case nests.
     pub rank: usize,
 }
@@ -191,6 +211,13 @@ impl Cases {
 
     pub fn of<'a>(&'a self, term: &'a str) -> impl Iterator<Item = &'a CaseDef> {
         self.all.iter().filter(move |c| c.term == term)
+    }
+
+    /// The one case of a term, if it has exactly one. Only then does a value
+    /// of the term have fields that can be read with a dot.
+    pub fn only(&self, term: &str) -> Option<&CaseDef> {
+        let mut found = self.all.iter().filter(|c| c.term == term);
+        found.next().filter(|_| found.next().is_none())
     }
 
     /// How deep the smallest value of a type nests: 0 unless it must hold a case.
@@ -229,6 +256,9 @@ impl Type {
         match (v, &self.lo, &self.hi) {
             (Value::Int(x), Some(Value::Int(l)), Some(Value::Int(h))) => l <= x && x <= h,
             (Value::F32(x), Some(Value::F32(l)), Some(Value::F32(h))) => l <= x && x <= h,
+            // The ends of a big's range are written as ints, and those of an f64's as f32s.
+            (Value::Big(x), Some(Value::Int(l)), Some(Value::Int(h))) => Big::from_int(*l) <= *x && *x <= Big::from_int(*h),
+            (Value::F64(x), Some(Value::F32(l)), Some(Value::F32(h))) => *l as f64 <= *x && *x <= *h as f64,
             (Value::Text(s), _, _) => {
                 in_count(s.chars().count())
                     && self.alphabet.as_ref().is_none_or(|allowed| s.chars().all(|c| allowed.contains(c)))
@@ -297,6 +327,13 @@ pub enum Kind {
     Bin(Op, Box<Expr>, Box<Expr>),
     If(Box<Expr>, Box<Expr>, Box<Expr>),
     Let(String, Box<Expr>, Box<Expr>),
+    /// `let Case(a, b) = value else otherwise in body`. The `else` may be
+    /// left out when the pattern cannot fail.
+    LetCase(Pat, Box<Expr>, Option<Box<Expr>>, Box<Expr>),
+    /// `value.field`
+    Field(Box<Expr>, String),
+    /// `value with field = x, other = y`
+    With(Box<Expr>, Vec<(String, Expr)>),
     /// The body is the Python function of the same name in the file's python
     /// blocks. Only for checking Shall against its own requirements.
     Host,
@@ -304,11 +341,40 @@ pub enum Kind {
     Match(Box<Expr>, Vec<Arm>, Option<Box<Expr>>),
 }
 
-/// One branch of a match: a case, a name for each of its values, and the result.
+/// The shape a value must have for a branch to be taken.
+#[derive(Clone, Debug)]
+pub enum Pat {
+    /// `_`: fits anything and names nothing.
+    Any,
+    /// Fits anything and names it.
+    Name(String),
+    /// An int, a text or a bool: fits the value equal to it.
+    Lit(Value),
+    /// A case, with a pattern for each value it carries.
+    Case(String, Vec<Pat>),
+}
+
+impl Pat {
+    /// Whether the pattern looks inside nothing: a case with a name or an
+    /// underscore for each value. Such a pattern fits every value of its case.
+    pub fn plain(&self) -> bool {
+        matches!(self, Pat::Case(_, inner) if inner.iter().all(|p| matches!(p, Pat::Any | Pat::Name(_))))
+    }
+
+    /// Every name the pattern gives, in the order written.
+    pub fn names<'a>(&'a self, out: &mut Vec<&'a str>) {
+        match self {
+            Pat::Name(name) => out.push(name),
+            Pat::Case(_, inner) => inner.iter().for_each(|p| p.names(out)),
+            Pat::Any | Pat::Lit(_) => {}
+        }
+    }
+}
+
+/// One branch of a match: the patterns that share it, and the result.
 #[derive(Clone, Debug)]
 pub struct Arm {
-    pub case: String,
-    pub binds: Vec<String>,
+    pub pats: Vec<Pat>,
     pub body: Expr,
     pub line: usize,
 }
@@ -358,7 +424,10 @@ impl Op {
 
 pub struct CaseDecl {
     pub name: String,
+    /// The type of each value the case carries, as written.
     pub fields: Vec<String>,
+    /// The name of each value, when the case names them: all or none.
+    pub names: Vec<String>,
 }
 
 pub struct TermDecl {
@@ -375,6 +444,8 @@ pub struct ReqDecl {
     pub name: String,
     pub params: Vec<(String, String)>,
     pub ret: String,
+    /// The condition after `where`, which every call must keep.
+    pub cond: Option<Expr>,
     pub body: Expr,
     pub line: usize,
     /// Written with `define`: usable in the spec, not asked of implementations.

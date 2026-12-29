@@ -40,8 +40,8 @@ pub struct Failure {
 }
 
 // Longer symbols first, so `->` is not read as `-` then `>`.
-const SYMS: [&str; 22] = [
-    "->", "==", "!=", "<=", ">=", "++", "..", "(", ")", "[", "]", ",", ":", "=", "<", ">", "+", "-", "*", "/", "%", "|",
+const SYMS: [&str; 23] = [
+    "->", "==", "!=", "<=", ">=", "++", "..", ".", "(", ")", "[", "]", ",", ":", "=", "<", ">", "+", "-", "*", "/", "%", "|",
 ];
 
 pub fn lex(src: &str, first_line: usize) -> Result<Vec<Token>, Diag> {
@@ -97,7 +97,8 @@ pub fn scan(src: &str, first_line: usize) -> (Vec<Token>, Option<Failure>) {
             while i < c.len() && c[i].is_ascii_digit() {
                 i += 1;
             }
-            // A dot only continues the number when a digit follows, so `1..20` stays a range.
+            // A dot only continues the number when a digit follows, so `1..20` stays a
+            // range and `1.a` is an int, a dot and a name.
             let is_float = i + 1 < c.len() && c[i] == '.' && c[i + 1].is_ascii_digit();
             if is_float {
                 i += 1;
@@ -160,4 +161,47 @@ pub fn scan(src: &str, first_line: usize) -> (Vec<Token>, Option<Failure>) {
         fail!(Problem::Unexpected, i, "unexpected character `{ch}`");
     }
     (out, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kinds(src: &str) -> Vec<Tok> {
+        let (found, failure) = scan(src, 1);
+        assert!(failure.is_none(), "{src:?} does not tokenize");
+        found.into_iter().map(|t| t.tok).collect()
+    }
+
+    fn name(s: &str) -> Tok {
+        Tok::Ident(s.to_string())
+    }
+
+    /// A dot is a symbol unless it sits between two digits of one number.
+    #[test]
+    fn a_dot_is_a_symbol_except_inside_a_float() {
+        assert_eq!(kinds("p.a"), [name("p"), Tok::Sym("."), name("a")]);
+        assert_eq!(kinds("p . a"), [name("p"), Tok::Sym("."), name("a")]);
+        assert_eq!(kinds("1.5"), [Tok::Float(1.5)]);
+        assert_eq!(kinds("1..5"), [Tok::Int(1), Tok::Sym(".."), Tok::Int(5)]);
+        assert_eq!(kinds("p.a..5"), [name("p"), Tok::Sym("."), name("a"), Tok::Sym(".."), Tok::Int(5)]);
+        assert_eq!(kinds("a...n"), [name("a"), Tok::Sym(".."), Tok::Sym("."), name("n")]);
+        assert_eq!(kinds("p.x1.5"), [name("p"), Tok::Sym("."), name("x1"), Tok::Sym("."), Tok::Int(5)]);
+        assert_eq!(kinds("1.a"), [Tok::Int(1), Tok::Sym("."), name("a")]);
+        assert_eq!(kinds("1."), [Tok::Int(1), Tok::Sym(".")]);
+        assert_eq!(kinds(".5"), [Tok::Sym("."), Tok::Int(5)]);
+        assert_eq!(kinds("1.0.1"), [Tok::Float(1.0), Tok::Sym("."), Tok::Int(1)]);
+    }
+
+    /// An underscore on its own is still a name to the tokenizer.
+    #[test]
+    fn an_underscore_is_a_name_token() {
+        assert_eq!(kinds("_ _k"), [name("_"), name("_k")]);
+    }
+
+    #[test]
+    fn a_number_still_may_not_run_into_a_name() {
+        let (_, failure) = scan("1.0a", 1);
+        assert!(failure.is_some_and(|f| f.problem == Problem::Unexpected && f.at == 3));
+    }
 }

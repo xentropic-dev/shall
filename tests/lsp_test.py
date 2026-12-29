@@ -154,6 +154,88 @@ diags = change(cases_spec.replace("      | Negate(inner) -> 0 - value(inner)\n",
 check("a match that misses a case is reported",
       any("no branch for Negate" in d["message"] for d in diags), diags)
 
+# Named fields, conditions, patterns and slices.
+reader_spec = (root / "tests/fixtures/reader.req.md").read_text()
+diags = change(reader_spec)
+check("the reader fixture has no diagnostics", diags == [], diags)
+
+
+def reader_hover(needle):
+    return ask("textDocument/hover", {"textDocument": {"uri": uri}, "position": position(needle, reader_spec)})
+
+
+hover = reader_hover("Reader) -> Reader")
+check("hover on a term shows its field names",
+      "term Reader: Reading(words: Words, line: Place, done: bool)" in hover["contents"]["value"], hover)
+hover = reader_hover("slice(word, 0")
+check("hover on slice explains it", "slice(x, from: int, to: int)" in hover["contents"]["value"], hover)
+hover = reader_hover("where r.line")
+check("hover on where explains it", "where CONDITION" in hover["contents"]["value"], hover)
+hover = reader_hover("with line = r.line + 1")
+check("hover on with explains it", "VALUE with FIELD = NEW" in hover["contents"]["value"], hover)
+labels = {i["label"] for i in ask("textDocument/completion",
+                                  {"textDocument": {"uri": uri}, "position": position("slice(word, 0", reader_spec)})}
+check("completion offers the newer words", {"where", "with", "match", "slice", "Reader", "advance"} <= labels, labels)
+
+diags = change(reader_spec.replace("r.line < 3 implies advance(r).line", "advance(r).line"))
+check("a call that breaks a condition is reported",
+      len(diags) == 1 and "which breaks its condition" in diags[0]["message"], diags)
+diags = change(reader_spec.replace("where r.line < 3\n", "where r.line > 3\n"))
+check("a condition that no input meets is reported",
+      any("the condition of `advance`, so nothing was checked" in d["message"] for d in diags), diags)
+diags = change(reader_spec.replace("where r.line < 3\n", "where 6 / r.line > 1\n"))
+check("a condition that cannot be worked out is reported",
+      any("its condition cannot be worked out: division by zero" in d["message"] for d in diags), diags)
+diags = change(reader_spec.replace("where r.line < 3\n", ""))
+check("without its condition the definition has inputs with no answer",
+      any("has no answer" in d["message"] and "outside its declared result" in d["message"] for d in diags), diags)
+diags = change(reader_spec.replace("r with done = true, line", "r with done = true, lines"))
+check("a field that is not there is reported",
+      len(diags) == 1 and "`Reading` has no field `lines`; its fields are words, line, done" in diags[0]["message"], diags)
+diags = change(reader_spec.replace("      | else                -> false\n", ""))
+check("a match that only looks inside a case is reported",
+      len(diags) == 1 and "no branch for Skip, Both" in diags[0]["message"]
+      and "does not cover its case" in diags[0]["message"], diags)
+diags = change(reader_spec.replace("let Skip(n) = step else 0 in n", "let Skip(n) = step in n"))
+check("a let that can fail without an else is reported",
+      len(diags) == 1 and "does not fit every value" in diags[0]["message"], diags)
+
+# Whole numbers of any size, doubles and the bits of an f32.
+numbers_spec = (root / "tests/fixtures/numbers.req.md").read_text()
+diags = change(numbers_spec)
+check("the numbers fixture has no diagnostics", diags == [], diags)
+
+
+def numbers_hover(needle):
+    return ask("textDocument/hover", {"textDocument": {"uri": uri}, "position": position(needle, numbers_spec)})
+
+
+hover = numbers_hover("Dozen, b: Dozen")
+check("hover on a big term shows its range", "term Dozen: big, 0..12" in hover["contents"]["value"], hover)
+hover = numbers_hover("Share) -> Share")
+check("hover on an f64 term shows its range", "term Share: f64, 0.0..1.0" in hover["contents"]["value"], hover)
+hover = numbers_hover("big, 0..12")
+check("hover on big explains the type", "A whole number of any size" in hover["contents"]["value"], hover)
+hover = numbers_hover("f64, 0.0..1.0")
+check("hover on f64 explains the type", "double precision" in hover["contents"]["value"], hover)
+hover = numbers_hover("to_big(12) + b")
+check("hover on to_big explains it", "to_big(n: int) -> big" in hover["contents"]["value"], hover)
+hover = numbers_hover("to_f32((to_f64(a)")
+check("hover on to_f32 shows both forms",
+      "to_f32(n: int) -> f32" in hover["contents"]["value"] and "to_f32(d: f64) -> f32" in hover["contents"]["value"], hover)
+hover = numbers_hover("f32_from_bits(bits_of(x) + 1)")
+check("hover on f32_from_bits explains it", "f32_from_bits(n: int) -> f32" in hover["contents"]["value"], hover)
+labels = {i["label"] for i in ask("textDocument/completion",
+                                  {"textDocument": {"uri": uri}, "position": position("to_big(12) + b", numbers_spec)})}
+check("completion offers the number types and their functions",
+      {"big", "f64", "to_big", "big_of", "to_int", "fits_int", "to_f64", "f32_from_bits", "bits_of", "Dozen"} <= labels, labels)
+diags = change(numbers_spec.replace("a * to_big(12) + b", "a * 12 + b"))
+check("a big mixed with an int is reported",
+      len(diags) == 1 and "cannot combine big and int; convert the int with to_big" in diags[0]["message"], diags)
+diags = change(numbers_spec.replace("example rest(to_f64(0.25)) = to_f64(0.75)", "example rest(to_f64(0.25)) = to_f64(0.5)"))
+check("a wrong f64 example is reported",
+      len(diags) == 1 and "the example says 0.5, the requirement gives 0.75" in diags[0]["message"], diags)
+
 diags = change("# Notes\n\nJust prose, no spec blocks.\n")
 check("a Markdown file with no spec is left alone", diags == [], diags)
 

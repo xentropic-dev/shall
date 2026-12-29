@@ -1,0 +1,174 @@
+================================================================================
+A case that names its values
+================================================================================
+
+term State: Reading(words: list of text, line: int) | Done
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (term
+    (identifier)
+    (cases
+      (case
+        (identifier)
+        (case_field
+          (identifier)
+          (list_type
+            (primitive_type)))
+        (case_field
+          (identifier)
+          (primitive_type)))
+      (case
+        (identifier)))))
+
+================================================================================
+Reading a field
+================================================================================
+
+define h(s: Nest) -> int = -s.p.a + o().y
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (definition
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_name
+          (identifier))))
+    (primitive_type)
+    (binary_expression
+      (unary_expression
+        (field_expression
+          (field_expression
+            (identifier)
+            (identifier))
+          (identifier)))
+      (field_expression
+        (call
+          (identifier)
+          (arguments))
+        (identifier)))))
+
+================================================================================
+A copy with fields changed
+================================================================================
+
+define h(p: Pair, l: list of Pair) -> list of Pair
+  = l ++ [p with a = p.b + 3, b = 0, p]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (definition
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_name
+          (identifier)))
+      (parameter
+        (identifier)
+        (list_type
+          (type_name
+            (identifier)))))
+    (list_type
+      (type_name
+        (identifier)))
+    (binary_expression
+      (identifier)
+      (list
+        (with_expression
+          (identifier)
+          (field_value
+            (identifier)
+            (binary_expression
+              (field_expression
+                (identifier)
+                (identifier))
+              (integer)))
+          (field_value
+            (identifier)
+            (integer)))
+        (identifier)))))
+
+================================================================================
+A copy as an argument, before another argument
+================================================================================
+
+example f(p with a = 1, 2) = (s with p = s.p with a = 0).p
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (example
+    (identifier)
+    (arguments
+      (with_expression
+        (identifier)
+        (field_value
+          (identifier)
+          (integer)))
+      (integer))
+    (field_expression
+      (parenthesized
+        (with_expression
+          (identifier)
+          (field_value
+            (identifier)
+            (with_expression
+              (field_expression
+                (identifier)
+                (identifier))
+              (field_value
+                (identifier)
+                (integer))))))
+      (identifier))))
+
+================================================================================
+A definition with a condition
+================================================================================
+
+define digit_at(digits: text, place: int) -> int
+  where 0 <= place and place < len(digits)
+  = code(char_at(digits, place)) - code("0")
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (definition
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (primitive_type))
+      (parameter
+        (identifier)
+        (primitive_type)))
+    (primitive_type)
+    (binary_expression
+      (binary_expression
+        (integer)
+        (identifier))
+      (binary_expression
+        (identifier)
+        (call
+          (identifier)
+          (arguments
+            (identifier)))))
+    (binary_expression
+      (call
+        (identifier)
+        (arguments
+          (call
+            (identifier)
+            (arguments
+              (identifier)
+              (identifier)))))
+      (call
+        (identifier)
+        (arguments
+          (string
+            (string_content)))))))

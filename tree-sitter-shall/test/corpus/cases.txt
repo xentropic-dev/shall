@@ -61,15 +61,15 @@ define value(e: Expr) -> int
     body: (match_expression
       subject: (identifier)
       (match_arm
-        case: (identifier)
-        names: (case_names
-          (identifier))
+        pattern: (case_pattern
+          case: (identifier)
+          (pattern_name))
         body: (identifier))
       (match_arm
-        case: (identifier)
-        names: (case_names
-          (identifier)
-          (identifier))
+        pattern: (case_pattern
+          case: (identifier)
+          (pattern_name)
+          (pattern_name))
         body: (binary_expression
           left: (call
             function: (identifier)

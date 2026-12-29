@@ -3,6 +3,7 @@
 //! exact multiple, and text with characters wider than one byte.
 
 use crate::ast::*;
+use crate::big::Big;
 use std::rc::Rc;
 
 /// SplitMix64: small, fast and reproducible from a seed.
@@ -89,6 +90,63 @@ fn f32_value(ty: &Type, rng: &mut Rng) -> f32 {
     v.clamp(lo, hi)
 }
 
+/// A big with a range is an int in that range. One without leans toward
+/// small numbers, the two ends of an int and the numbers just past them,
+/// which is where an implementation that stops at an int goes wrong.
+fn big_value(ty: &Type, rng: &mut Rng) -> Big {
+    if ty.bounded() {
+        return Big::from_int(int_value(ty, rng));
+    }
+    let end = Big::from_int(rng.pick(&[i64::MAX, i64::MIN]));
+    let near = Big::from_int(rng.between(-3, 3));
+    match rng.below(12) {
+        0 | 1 => Big::from_int(rng.pick(&[0, 1, -1, 2, 10])),
+        2 | 3 => Big::from_int(rng.between(-20, 20)),
+        4 => end,
+        5 | 6 => end.plus(&near),
+        // Twice as far out, where an unsigned 64-bit number ends.
+        7 => end.plus(&end).plus(&near),
+        8 => Big::from_int(rng.between(-1_000_000, 1_000_000)),
+        9 => Big::from_int(rng.next() as i64),
+        // Up to four ints multiplied together: some eighty digits.
+        _ => (0..1 + rng.below(4)).fold(Big::from_int(1), |n, _| n.times(&Big::from_int(rng.next() as i64))),
+    }
+}
+
+/// As for an f32, in the range the term gives. Some are then moved to the
+/// f64 next above or below, which no f32 is.
+fn f64_value(ty: &Type, rng: &mut Rng) -> f64 {
+    let (lo, hi) = match (&ty.lo, &ty.hi) {
+        (Some(Value::F32(l)), Some(Value::F32(h))) => (*l as f64, *h as f64),
+        _ => (-1.0e6, 1.0e6),
+    };
+    let spread = |u: f64| lo + (hi - lo) * u;
+    let whole = |rng: &mut Rng| {
+        let (a, b) = (lo.ceil() as i64, hi.floor() as i64);
+        if a <= b { rng.between(a, b) as f64 } else { lo }
+    };
+    let v = match rng.below(12) {
+        0 => lo,
+        1 => hi,
+        2 => lo.next_up(),
+        3 => hi.next_down(),
+        4 => rng.pick(&[0.0, 1.0, 0.5, 2.0, 10.0, 0.1]),
+        5 | 6 => whole(rng),
+        7 => whole(rng) + 0.5,
+        8 => {
+            let u = rng.unit();
+            spread(u * u * u * u)
+        }
+        _ => spread(rng.unit()),
+    };
+    let v = match rng.below(8) {
+        0 => v.next_up(),
+        1 => v.next_down(),
+        _ => v,
+    };
+    if v.is_finite() { v.clamp(lo, hi) } else { lo }
+}
+
 const ASCII: &str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789     '\"\\-_.,!?<>&";
 // Each is one character but two to four bytes in UTF-8, and the last two are
 // two units in UTF-16. They catch length checks that count bytes.
@@ -157,6 +215,8 @@ fn value(ty: &Type, mood: Mood, rng: &mut Rng, cases: &Cases, fuel: usize) -> Va
     match &ty.base {
         Base::Int => Value::Int(int_value(ty, rng)),
         Base::F32 => Value::F32(f32_value(ty, rng)),
+        Base::Big => Value::Big(big_value(ty, rng)),
+        Base::F64 => Value::F64(f64_value(ty, rng)),
         Base::Text => Value::Text(text_value(ty, mood, rng)),
         Base::Bool => Value::Bool(rng.below(2) == 1),
         Base::List(item) => {
@@ -253,6 +313,26 @@ pub fn outside(ty: &Type, rng: &mut Rng, cases: &Cases) -> Option<Value> {
             2 => l - 1.0 - (rng.unit() * 100.0) as f32,
             _ => h + 1.0 + (rng.unit() * 100.0) as f32,
         }),
+        // A big has no end, so there is always a number one past its term's.
+        (Base::Big, Some(Value::Int(l)), Some(Value::Int(h))) => {
+            let (low, high) = (Big::from_int(*l), Big::from_int(*h));
+            let far = Big::from_int(2 + rng.below(100) as i64);
+            Value::Big(match rng.below(4) {
+                0 => low.minus(&Big::from_int(1)),
+                1 => high.plus(&Big::from_int(1)),
+                2 => low.minus(&far),
+                _ => high.plus(&far),
+            })
+        }
+        (Base::F64, Some(Value::F32(l)), Some(Value::F32(h))) => {
+            let (low, high) = (*l as f64, *h as f64);
+            Value::F64(match rng.below(4) {
+                0 => low.next_down(),
+                1 => high.next_up(),
+                2 => low - 1.0 - rng.unit() * 100.0,
+                _ => high + 1.0 + rng.unit() * 100.0,
+            })
+        }
         (Base::Text, _, _) => {
             let bad_char =
                 ty.alphabet.as_ref().and_then(|allowed| ['x', '?', ' ', '0'].into_iter().find(|c| !allowed.contains(*c)));
@@ -307,11 +387,14 @@ pub fn enumerate(types: &[&Type], limit: u64) -> Option<Vec<Vec<Value>>> {
     for t in types {
         let domain: Vec<Value> = match (&t.base, &t.lo, &t.hi) {
             (Base::Bool, _, _) => vec![Value::Bool(false), Value::Bool(true)],
-            (Base::Int, Some(Value::Int(l)), Some(Value::Int(h))) => {
+            (Base::Int | Base::Big, Some(Value::Int(l)), Some(Value::Int(h))) => {
                 if *h as i128 - *l as i128 + 1 > limit as i128 {
                     return None;
                 }
-                (*l..=*h).map(Value::Int).collect()
+                match t.base {
+                    Base::Big => (*l..=*h).map(|n| Value::Big(Big::from_int(n))).collect(),
+                    _ => (*l..=*h).map(Value::Int).collect(),
+                }
             }
             _ => return None,
         };
@@ -404,5 +487,78 @@ mod tests {
         assert_eq!(seen.len(), 30, "an input is listed twice");
         assert!(enumerate(&[&a, &b, &flag], 29).is_none(), "one over the limit");
         assert!(enumerate(&[&Type::plain(Base::Int)], 1_000).is_none(), "an unranged int cannot be listed");
+    }
+
+    fn ranged(base: Base, lo: Value, hi: Value) -> Type {
+        let mut ty = Type::plain(base);
+        (ty.lo, ty.hi) = (Some(lo), Some(hi));
+        ty
+    }
+
+    /// A big with a range is listed like an int, and its values are bigs.
+    #[test]
+    fn a_ranged_big_is_listed_in_full() {
+        let dozen = ranged(Base::Big, Value::Int(-1), Value::Int(12));
+        let all = enumerate(&[&dozen, &Type::plain(Base::Bool)], 1_000).expect("twenty-eight inputs fit");
+        assert_eq!(all.len(), 14 * 2);
+        assert!(all.iter().all(|row| matches!(row[0], Value::Big(_))));
+        assert_eq!(all[0][0].to_string(), "-1");
+        assert_eq!(all[27][0].to_string(), "12");
+        assert!(enumerate(&[&Type::plain(Base::Big)], 1_000).is_none(), "an unranged big cannot be listed");
+        assert!(enumerate(&[&Type::plain(Base::F64)], 1_000).is_none(), "an f64 cannot be listed");
+    }
+
+    /// A big without a range reaches the ends of an int and goes past them.
+    #[test]
+    fn bigs_are_generated_at_and_past_the_ends_of_an_int() {
+        let (plain, cases, mut rng) = (Type::plain(Base::Big), Cases::default(), Rng::new(5));
+        let (most, least) = (Big::from_int(i64::MAX), Big::from_int(i64::MIN));
+        let (mut small, mut at_end, mut above, mut below) = (0, 0, 0, 0);
+        for _ in 0..2_000 {
+            let Value::Big(n) = value(&plain, mood(&mut rng), &mut rng, &cases, DEPTH) else { panic!("not a big") };
+            small += (n.abs() <= Big::from_int(20)) as usize;
+            at_end += (n == most || n == least) as usize;
+            above += (n > most) as usize;
+            below += (n < least) as usize;
+        }
+        assert!(small > 200 && at_end > 50 && above > 100 && below > 100, "{small} {at_end} {above} {below}");
+    }
+
+    /// Some generated f64s are not f32s, and all are inside their term.
+    #[test]
+    fn f64s_are_generated_inside_their_term_and_between_f32s() {
+        let (cases, mut rng) = (Cases::default(), Rng::new(5));
+        for ty in [Type::plain(Base::F64), ranged(Base::F64, Value::F32(0.0), Value::F32(1.5))] {
+            let (mut between, mut whole) = (0, 0);
+            for _ in 0..2_000 {
+                let made = value(&ty, mood(&mut rng), &mut rng, &cases, DEPTH);
+                let Value::F64(x) = made else { panic!("not an f64") };
+                assert!(x.is_finite() && ty.admits(&made, &cases), "{x:?} is outside {}", ty.describe());
+                between += (x as f32 as f64 != x) as usize;
+                whole += (x.fract() == 0.0) as usize;
+            }
+            assert!(between > 100 && whole > 100, "{between} {whole}");
+        }
+    }
+
+    /// One step outside a range breaks it, for a big whose range ends where
+    /// an int does as well.
+    #[test]
+    fn a_ranged_big_or_f64_can_be_broken() {
+        let (cases, mut rng) = (Cases::default(), Rng::new(5));
+        let ends = ranged(Base::Big, Value::Int(i64::MIN), Value::Int(i64::MAX));
+        let share = ranged(Base::F64, Value::F32(0.0), Value::F32(1.0));
+        let (mut just_below, mut just_above) = (false, false);
+        for _ in 0..200 {
+            let broken = outside(&ends, &mut rng, &cases).expect("a big has no last number");
+            assert!(!ends.admits(&broken, &cases), "{broken} is inside");
+            let broken = outside(&share, &mut rng, &cases).expect("an f64 range has an outside");
+            assert!(!share.admits(&broken, &cases), "{broken} is inside");
+            just_below |= matches!(broken, Value::F64(x) if x == -5e-324);
+            just_above |= matches!(broken, Value::F64(x) if x == 1.0f64.next_up());
+        }
+        assert!(just_below && just_above, "the f64s next to the ends are tried");
+        assert!(outside(&Type::plain(Base::Big), &mut rng, &cases).is_none());
+        assert!(outside(&Type::plain(Base::F64), &mut rng, &cases).is_none());
     }
 }

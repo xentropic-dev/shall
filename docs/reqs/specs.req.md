@@ -7,8 +7,7 @@ and a question to put to it, and says what the answer is. Everything
 from the source text to the answer is the tool's real code: the
 tokenizer, the parser, the checker and the evaluator.
 
-The requirements are written in Python, for the reason given in the
-tokenizer's file.
+Every requirement here is written in Shall.
 
 ## A spec as a tree
 
@@ -68,9 +67,7 @@ term BoolExpr:
   | HasFuel
   | Both(BoolExpr, BoolExpr)
 
-term Program: Spec(Low, High, Letters, Small, IntExpr, IntExpr)
-
-requirement source(program: Program) -> text in python
+term Program: Spec(low: Low, high: High, letters: Letters, flaw: Small, f_body: IntExpr, g_body: IntExpr)
 ```
 
 The two bodies of a `Program` are those of f and then of g. The number
@@ -82,51 +79,66 @@ out. Sub-expressions are always in parentheses, since how operators bind
 is the business of the expressions file. A call to g always passes on
 the words unchanged and one less fuel.
 
-```python
-def kind(v):
-    return next(iter(v))
+```spec
+define int_text(e: IntExpr) -> text
+  = match e
+      | Lit(v)      -> to_text(v)
+      | N           -> "n"
+      | K           -> "k"
+      | FuelLeft    -> "fuel"
+      | Plus(a, b)  -> "(" ++ int_text(a) ++ " + " ++ int_text(b) ++ ")"
+      | Minus(a, b) -> "(" ++ int_text(a) ++ " - " ++ int_text(b) ++ ")"
+      | Times(a, b) -> "(" ++ int_text(a) ++ " * " ++ int_text(b) ++ ")"
+      | Pick(c, a, b)
+          -> "(if " ++ bool_text(c) ++ " then " ++ int_text(a) ++ " else " ++ int_text(b) ++ ")"
+      | CallG(a, s) -> "g(" ++ int_text(a) ++ ", " ++ shape_text(s) ++ ", w, fuel - 1)"
+      | WordLen(a)  -> "len(at(w, " ++ int_text(a) ++ "))"
+      | Match(s, dot, box, pair)
+          -> "(match " ++ shape_text(s) ++ " | Dot -> " ++ int_text(dot)
+             ++ " | Box(k) -> " ++ int_text(box)
+             ++ " | Pair(l, r) -> " ++ int_text(pair) ++ ")"
+      | MatchElse(s, box, other)
+          -> "(match " ++ shape_text(s) ++ " | Box(k) -> " ++ int_text(box)
+             ++ " | else -> " ++ int_text(other) ++ ")"
 
+define shape_text(e: ShapeExpr) -> text
+  = match e
+      | S              -> "s"
+      | L              -> "l"
+      | R              -> "r"
+      | MakeDot        -> "Dot"
+      | MakeBox(a)     -> "Box(" ++ int_text(a) ++ ")"
+      | MakePair(a, b) -> "Pair(" ++ shape_text(a) ++ ", " ++ shape_text(b) ++ ")"
 
-def parts(v):
-    return v[kind(v)]
+define bool_text(e: BoolExpr) -> text
+  = match e
+      | Less(a, b) -> "(" ++ int_text(a) ++ " < " ++ int_text(b) ++ ")"
+      | Same(a, b) -> "(" ++ shape_text(a) ++ " == " ++ shape_text(b) ++ ")"
+      | HasFuel    -> "(fuel > 0)"
+      | Both(a, b) -> "(" ++ bool_text(a) ++ " and " ++ bool_text(b) ++ ")"
 
+define flawed(flaw: Small, body: text) -> text
+  = if flaw == 4 then "(" ++ body ++ " + q)"
+    else if flaw == 6 then "(" ++ body ++ " + (match s | Dot -> 0))"
+    else body
 
-def text(e):
-    k, p = kind(e), parts(e)
-    sub = [text(each) if isinstance(each, dict) else str(each) for each in p]
-    return {
-        "Lit": "{0}", "N": "n", "K": "k", "FuelLeft": "fuel",
-        "Plus": "({0} + {1})", "Minus": "({0} - {1})", "Times": "({0} * {1})",
-        "Pick": "(if {0} then {1} else {2})",
-        "CallG": "g({0}, {1}, w, fuel - 1)",
-        "WordLen": "len(at(w, {0}))",
-        "Match": "(match {0} | Dot -> {1} | Box(k) -> {2} | Pair(l, r) -> {3})",
-        "MatchElse": "(match {0} | Box(k) -> {1} | else -> {2})",
-        "S": "s", "L": "l", "R": "r",
-        "MakeDot": "Dot", "MakeBox": "Box({0})", "MakePair": "Pair({0}, {1})",
-        "Less": "({0} < {1})", "Same": "({0} == {1})", "HasFuel": "(fuel > 0)",
-        "Both": "({0} and {1})",
-    }[k].format(*sub)
+define named(body: text) -> text
+  = "  = let k = n in let l = s in let r = s in " ++ body ++ "\n"
 
-
-FLAWS = {4: "({0} + q)", 6: "({0} + (match s | Dot -> 0))"}
-NAMED = "let k = n in let l = s in let r = s in "
-
-
-def source(program):
-    low, high, letters, flaw, f_body, g_body = parts(program)
-    f_text = FLAWS.get(flaw, "{0}").format(text(f_body))
-    return (f"term Size: int, {low}..{high}\n"
-            "term Fuel: int, 0..3\n"
-            f"term Word: text, 0..2 chars of \"{letters}\"\n"
-            "term Words: list of Word, 0..2 items\n"
-            "term Shape: Dot | Box(Size) | Pair(Shape, Shape)\n"
-            "\n"
-            "define g(n: int, s: Shape, w: Words, fuel: Fuel) -> Size\n"
-            f"  = {NAMED}{text(g_body)}\n"
-            "\n"
-            "requirement f(n: Size, s: Shape, w: Words, fuel: Fuel) -> int\n"
-            f"  = {NAMED}{f_text}\n")
+requirement source(program: Program) -> text
+  = match program
+      | Spec(low, high, letters, flaw, f_body, g_body)
+          -> "term Size: int, " ++ to_text(low) ++ ".." ++ to_text(high) ++ "\n"
+             ++ "term Fuel: int, 0..3\n"
+             ++ "term Word: text, 0..2 chars of \"" ++ letters ++ "\"\n"
+             ++ "term Words: list of Word, 0..2 items\n"
+             ++ "term Shape: Dot | Box(Size) | Pair(Shape, Shape)\n"
+             ++ "\n"
+             ++ "define g(n: int, s: Shape, w: Words, fuel: Fuel) -> Size\n"
+             ++ named(int_text(g_body))
+             ++ "\n"
+             ++ "requirement f(n: Size, s: Shape, w: Words, fuel: Fuel) -> int\n"
+             ++ named(flawed(flaw, int_text(f_body)))
 ```
 
 ```spec
@@ -150,8 +162,6 @@ term Samples: list of Sample, 0..3 items
 term ShapeValue: VDot | VBox(Small) | VPair(ShapeValue, ShapeValue)
 
 term Outcome: Refused | Rejected | Fault | Gives(int)
-
-requirement outcome(program: Program, n: Small, s: ShapeValue, w: Samples, fuel: Fuel) -> Outcome in python
 ```
 
 The answer is the first of these that applies.
@@ -159,6 +169,11 @@ The answer is the first of these that applies.
 **Refused: the spec is not one.** That is so when the flaw is 4 or 6: a
 name that means nothing, or a `match` with neither a branch for every
 case nor an else.
+
+```spec
+define refused(program: Program) -> bool
+  = program.flaw == 4 or program.flaw == 6
+```
 
 **Rejected: an argument does not satisfy its term.** Implementations
 must refuse the same arguments:
@@ -171,6 +186,49 @@ must refuse the same arguments:
   allowed.
 
 The fuel a question starts with is always between 0 and 3, as f needs.
+
+A shape that is given holds only small boxes. A shape built while the
+answer is worked out may hold a box of any size, so a `Shape` is a term
+of its own, and `given_shape` is the shape that was given as one.
+
+```spec
+term Shape: Dot | Box(int) | Pair(Shape, Shape)
+
+define given_shape(s: ShapeValue) -> Shape
+  = match s
+      | VDot        -> Dot
+      | VBox(size)  -> Box(size)
+      | VPair(a, b) -> Pair(given_shape(a), given_shape(b))
+
+define size_fits(program: Program, size: int) -> bool
+  = program.low <= size and size <= program.high
+
+define shape_fits(program: Program, shape: Shape) -> bool
+  = match shape
+      | Dot        -> true
+      | Box(size)  -> size_fits(program, size)
+      | Pair(a, b) -> shape_fits(program, a) and shape_fits(program, b)
+
+-- Whether every character of a word is one of the letters.
+define spelled(letters: Letters, word: text) -> bool
+  = word == ""
+    or (contains(letters, slice(word, 0, 1))
+        and spelled(letters, slice(word, 1, len(word))))
+
+-- Whether every word from a place on is short enough and spelled with the letters.
+define words_spelled(letters: Letters, w: Samples, place: int) -> bool
+  where 0 <= place and place <= len(w)
+  = place == len(w)
+    or (len(at(w, place)) <= 2
+        and spelled(letters, at(w, place))
+        and words_spelled(letters, w, place + 1))
+
+define words_fit(program: Program, w: Samples) -> bool
+  = len(w) <= 2 and words_spelled(program.letters, w, 0)
+
+define accepted(program: Program, n: int, s: Shape, w: Samples) -> bool
+  = size_fits(program, n) and shape_fits(program, s) and words_fit(program, w)
+```
 
 **Fault: the spec goes wrong on this input.** That is so when working
 out the answer:
@@ -191,123 +249,223 @@ side only when its left is true, and a `match` works out only the branch
 for the case it finds, so a fault in a part that is not worked out does
 not count.
 
+### Going wrong
+
+A fault cannot be caught once it has happened. So each part of a body
+is worked out to a result that either holds a value or says that the
+part went wrong, and whatever needs a part that went wrong goes wrong
+too. There is one such result for each kind of value.
+
+```spec
+term NumberResult: Number(int) | NoNumber
+term ShapeResult:  Shaped(Shape) | NoShape
+term TruthResult:  Truth(bool) | NoTruth
+```
+
+### Numbers that are too large
+
+Nothing keeps the numbers of a body small. A literal is at most 9, but
+twenty nines multiplied together are already past the largest 64-bit
+integer, and a box may be built with any number and its size read back
+as k. So `plus`, `minus` and `times` are exact for any two 64-bit
+integers. Each asks whether its answer fits before working it out, and
+the question itself never leaves the range.
+
+```spec
+define most() -> int = 9223372036854775807
+
+define least() -> int = 0 - most() - 1
+```
+
+Adding b moves a up when b is 0 or more, so a + b fits when a is no
+more than b below the largest. Otherwise it moves a down, and a must be
+no less than b above the smallest. Taking b away is the same with the
+two directions exchanged.
+
+```spec
+define plus(a: int, b: int) -> NumberResult
+  = if (if b >= 0 then a <= most() - b else a >= least() - b)
+    then Number(a + b)
+    else NoNumber
+
+define minus(a: int, b: int) -> NumberResult
+  = if (if b >= 0 then a >= least() + b else a <= most() + b)
+    then Number(a - b)
+    else NoNumber
+```
+
+A product with a 0 in it is 0. Otherwise the signs of a and b say which
+end of the range a * b could pass: the largest when the signs are the
+same, the smallest when they differ. It fits when one of the two is no
+further from 0 than that end divided by the other. Division rounds
+toward zero, which gives the last whole number that is not past the
+exact quotient, so the rounding loses nothing. The smallest integer is
+never divided by -1, the one division that does not fit.
+
+```spec
+define times(a: int, b: int) -> NumberResult
+  = if a == 0 or b == 0 then Number(0)
+    else if product_fits(a, b) then Number(a * b)
+    else NoNumber
+
+define product_fits(a: int, b: int) -> bool
+  where a != 0 and b != 0
+  = if a > 0 and b > 0 then a <= most() / b
+    else if a > 0 and b < 0 then b >= least() / a
+    else if a < 0 and b > 0 then a >= least() / b
+    else a >= most() / b
+```
+
+Two numbers within a half of the range always have a sum and a
+difference, and two within its square root always have a product.
+
+```spec
+term Half: int, -4611686018427387904..4611686018427387903
+term Root: int, -3037000499..3037000499
+
+property for all a: Half, b: Half: plus(a, b) == Number(a + b)
+property for all a: Half, b: Half: minus(a, b) == Number(a - b)
+property for all a: Root, b: Root: times(a, b) == Number(a * b)
+
+example plus(most(), 0) = Number(most())
+example plus(most(), 1) = NoNumber
+example plus(least(), -1) = NoNumber
+example plus(least(), most()) = Number(-1)
+example minus(least(), 0) = Number(least())
+example minus(least(), 1) = NoNumber
+example minus(0, least()) = NoNumber
+example minus(-1, least()) = Number(most())
+example times(3037000499, 3037000499) = Number(9223372030926249001)
+example times(3037000500, 3037000500) = NoNumber
+example times(-3037000500, -3037000500) = NoNumber
+example times(4294967296, -2147483648) = Number(least())
+example times(-2147483648, 4294967296) = Number(least())
+example times(4294967296, 2147483648) = NoNumber
+example times(-4294967296, -2147483648) = NoNumber
+example times(least(), -1) = NoNumber
+example times(-1, least()) = NoNumber
+example times(most(), 1) = Number(most())
+example times(most(), -1) = Number(least() + 1)
+example times(least(), 1) = Number(least())
+example times(least(), 0) = Number(0)
+```
+
+### What the names mean
+
+A body is worked out with a meaning for each of its names. The first
+four are the arguments of the call it is the body of, and k, l and r
+start out as n, s and s.
+
+```spec
+term Names: Meanings(n: int, s: Shape, w: Samples, fuel: Fuel, k: int, l: Shape, r: Shape)
+
+define at_start(n: int, s: Shape, w: Samples, fuel: Fuel) -> Names
+  = Meanings(n, s, w, fuel, n, s, s)
+```
+
+### Working out a body
+
+`number_of` is the value of a part that is a number, `shape_of` of one
+that is a shape and `truth_of` of one that is true or false. A part with
+parts inside works them out from the left and stops at the first that
+went wrong.
+
+```spec
+define number_of(program: Program, e: IntExpr, names: Names) -> NumberResult
+  = match e
+      | Lit(v)   -> Number(v)
+      | N        -> Number(names.n)
+      | K        -> Number(names.k)
+      | FuelLeft -> Number(names.fuel)
+      | Plus(a, b)
+          -> let Number(x) = number_of(program, a, names) else NoNumber in
+             let Number(y) = number_of(program, b, names) else NoNumber in
+             plus(x, y)
+      | Minus(a, b)
+          -> let Number(x) = number_of(program, a, names) else NoNumber in
+             let Number(y) = number_of(program, b, names) else NoNumber in
+             minus(x, y)
+      | Times(a, b)
+          -> let Number(x) = number_of(program, a, names) else NoNumber in
+             let Number(y) = number_of(program, b, names) else NoNumber in
+             times(x, y)
+      | Pick(c, a, b)
+          -> let Truth(taken) = truth_of(program, c, names) else NoNumber in
+             if taken then number_of(program, a, names)
+             else number_of(program, b, names)
+      | CallG(a, s)
+          -> let Number(x) = number_of(program, a, names) else NoNumber in
+             let Shaped(shape) = shape_of(program, s, names) else NoNumber in
+             g_gives(program, x, shape, names.w, names.fuel - 1)
+      | WordLen(a)
+          -> let Number(place) = number_of(program, a, names) else NoNumber in
+             if 0 <= place and place < len(names.w)
+             then Number(len(at(names.w, place)))
+             else NoNumber
+      | Match(s, dot, box, pair)
+          -> let Shaped(shape) = shape_of(program, s, names) else NoNumber in
+             (match shape
+                | Dot         -> number_of(program, dot, names)
+                | Box(size)   -> number_of(program, box, names with k = size)
+                | Pair(a, b)  -> number_of(program, pair, names with l = a, r = b))
+      | MatchElse(s, box, other)
+          -> let Shaped(shape) = shape_of(program, s, names) else NoNumber in
+             let Box(size) = shape else number_of(program, other, names) in
+             number_of(program, box, names with k = size)
+
+define shape_of(program: Program, e: ShapeExpr, names: Names) -> ShapeResult
+  = match e
+      | S       -> Shaped(names.s)
+      | L       -> Shaped(names.l)
+      | R       -> Shaped(names.r)
+      | MakeDot -> Shaped(Dot)
+      | MakeBox(a)
+          -> let Number(size) = number_of(program, a, names) else NoShape in
+             Shaped(Box(size))
+      | MakePair(a, b)
+          -> let Shaped(x) = shape_of(program, a, names) else NoShape in
+             let Shaped(y) = shape_of(program, b, names) else NoShape in
+             Shaped(Pair(x, y))
+
+define truth_of(program: Program, e: BoolExpr, names: Names) -> TruthResult
+  = match e
+      | Less(a, b)
+          -> let Number(x) = number_of(program, a, names) else NoTruth in
+             let Number(y) = number_of(program, b, names) else NoTruth in
+             Truth(x < y)
+      | Same(a, b)
+          -> let Shaped(x) = shape_of(program, a, names) else NoTruth in
+             let Shaped(y) = shape_of(program, b, names) else NoTruth in
+             Truth(x == y)
+      | HasFuel -> Truth(names.fuel > 0)
+      | Both(a, b)
+          -> let Truth(left) = truth_of(program, a, names) else NoTruth in
+             if left then truth_of(program, b, names) else Truth(false)
+```
+
+`g_gives` is what a call to g gives. It goes wrong before the body is
+looked at if g's terms refuse the shape or the fuel, and after it if
+the answer is not a Size. Each call inside the body passes on one less
+fuel, and fuel below 0 is refused, so the calls come to an end.
+
+```spec
+define g_gives(program: Program, n: int, s: Shape, w: Samples, fuel: int) -> NumberResult
+  = if not (shape_fits(program, s) and 0 <= fuel and fuel <= 3) then NoNumber
+    else let Number(answer) = number_of(program, program.g_body, at_start(n, s, w, fuel))
+           else NoNumber in
+         if size_fits(program, answer) then Number(answer) else NoNumber
+```
+
 **Gives: the value of f's body.**
 
-```python
-class Fault(Exception):
-    pass
-
-
-def int64(n):
-    if not -2 ** 63 <= n < 2 ** 63:
-        raise Fault()
-    return n
-
-
-class Run:
-    def __init__(self, program):
-        self.low, self.high, self.letters, self.flaw, self.f_body, self.g_body = parts(program)
-
-    def names(self, n, s, w, fuel):
-        return {"n": n, "s": s, "w": w, "fuel": fuel, "k": n, "l": s, "r": s}
-
-    def size_fits(self, n):
-        return self.low <= n <= self.high
-
-    def shape_fits(self, shape):
-        if shape[0] == "Box":
-            return self.size_fits(shape[1])
-        return all(self.shape_fits(each) for each in shape[1:])
-
-    def words_fit(self, words):
-        return len(words) <= 2 and all(len(w) <= 2 and set(w) <= set(self.letters) for w in words)
-
-    def g(self, n, s, w, fuel):
-        if not (self.shape_fits(s) and 0 <= fuel <= 3):
-            raise Fault()
-        answer = self.number(self.g_body, self.names(n, s, w, fuel))
-        if not self.size_fits(answer):
-            raise Fault()
-        return answer
-
-    def number(self, e, names):
-        k, p = kind(e), parts(e)
-        if k == "Lit":
-            return p[0]
-        if k == "N":
-            return names["n"]
-        if k == "K":
-            return names["k"]
-        if k == "FuelLeft":
-            return names["fuel"]
-        if k == "Plus":
-            return int64(self.number(p[0], names) + self.number(p[1], names))
-        if k == "Minus":
-            return int64(self.number(p[0], names) - self.number(p[1], names))
-        if k == "Times":
-            return int64(self.number(p[0], names) * self.number(p[1], names))
-        if k == "Pick":
-            return self.number(p[1] if self.truth(p[0], names) else p[2], names)
-        if k == "CallG":
-            return self.g(self.number(p[0], names), self.shape(p[1], names), names["w"], names["fuel"] - 1)
-        if k == "WordLen":
-            place = self.number(p[0], names)
-            if not 0 <= place < len(names["w"]):
-                raise Fault()
-            return len(names["w"][place])
-        shape = self.shape(p[0], names)
-        if k == "Match":
-            if shape[0] == "Dot":
-                return self.number(p[1], names)
-            if shape[0] == "Box":
-                return self.number(p[2], {**names, "k": shape[1]})
-            return self.number(p[3], {**names, "l": shape[1], "r": shape[2]})
-        if k == "MatchElse":
-            if shape[0] == "Box":
-                return self.number(p[1], {**names, "k": shape[1]})
-            return self.number(p[2], names)
-
-    def shape(self, e, names):
-        k, p = kind(e), parts(e)
-        if k in ("S", "L", "R"):
-            return names[k.lower()]
-        if k == "MakeDot":
-            return ("Dot",)
-        if k == "MakeBox":
-            return ("Box", self.number(p[0], names))
-        return ("Pair", self.shape(p[0], names), self.shape(p[1], names))
-
-    def truth(self, e, names):
-        k, p = kind(e), parts(e)
-        if k == "Less":
-            return self.number(p[0], names) < self.number(p[1], names)
-        if k == "Same":
-            return self.shape(p[0], names) == self.shape(p[1], names)
-        if k == "HasFuel":
-            return names["fuel"] > 0
-        return self.truth(p[0], names) and self.truth(p[1], names)
-
-
-def given_shape(v):
-    k, p = kind(v), parts(v)
-    if k == "VDot":
-        return ("Dot",)
-    if k == "VBox":
-        return ("Box", p[0])
-    return ("Pair", given_shape(p[0]), given_shape(p[1]))
-
-
-def outcome(program, n, s, w, fuel):
-    run = Run(program)
-    if run.flaw in FLAWS:
-        return {"Refused": []}
-    s = given_shape(s)
-    if not (run.size_fits(n) and run.shape_fits(s) and run.words_fit(w) and 0 <= fuel <= 3):
-        return {"Rejected": []}
-    try:
-        return {"Gives": [run.number(run.f_body, run.names(n, s, w, fuel))]}
-    except Fault:
-        return {"Fault": []}
+```spec
+requirement outcome(program: Program, n: Small, s: ShapeValue, w: Samples, fuel: Fuel) -> Outcome
+  = if refused(program) then Refused
+    else if not accepted(program, n, given_shape(s), w) then Rejected
+    else let Number(answer)
+               = number_of(program, program.f_body, at_start(n, given_shape(s), w, fuel))
+             else Fault in
+         Gives(answer)
 ```
 
 ```spec
@@ -348,6 +506,7 @@ example outcome(Spec(0, 9, "ab", 5, CallG(Lit(9), S), Plus(N, Lit(1))), 3, VDot,
 example outcome(Spec(0, 8, "ab", 5, CallG(Lit(1), MakeBox(Lit(9))), Lit(1)), 3, VDot, [], 1) = Fault
 example outcome(Spec(0, 8, "ab", 5, Match(MakeBox(Lit(9)), Lit(0), K, Lit(0)), Lit(1)), 3, VDot, [], 1) = Gives(9)
 example outcome(Spec(0, 9, "ab", 5, Pick(HasFuel, CallG(Lit(4), S), Lit(0)), Lit(1)), 3, VDot, [], 0) = Gives(0)
+example outcome(Spec(0, 9, "ab", 5, Pick(Both(HasFuel, Less(CallG(Lit(4), S), Lit(5))), Lit(1), Lit(0)), Lit(1)), 3, VDot, [], 0) = Gives(0)
 
 -- g calling itself until the fuel runs out.
 example outcome(Spec(0, 9, "ab", 5, CallG(Lit(0), S), Pick(HasFuel, Plus(CallG(N, S), Lit(1)), Lit(0))), 3, VDot, [], 3) = Gives(2)
@@ -355,6 +514,45 @@ example outcome(Spec(0, 9, "ab", 5, CallG(Lit(0), S), Pick(HasFuel, Plus(CallG(N
 -- Words.
 example outcome(Spec(0, 9, "ab", 5, WordLen(Lit(1)), Lit(1)), 3, VDot, ["a", "ab"], 0) = Gives(2)
 example outcome(Spec(0, 9, "ab", 5, WordLen(Lit(2)), Lit(1)), 3, VDot, ["a", "ab"], 0) = Fault
+```
+
+Bodies made by chance stay far from the largest number, so these are
+made on purpose. `squared` is a body that gives the square of what
+another gives, by building a box of that size and reading it back as k.
+`at_half` is a body in which k is 2 to the power 62, half of the first
+number that does not fit.
+
+```spec
+define squared(e: IntExpr) -> IntExpr
+  = Match(MakeBox(e), Lit(0), Times(K, K), Lit(0))
+
+define at_half(body: IntExpr) -> IntExpr
+  = Match(MakeBox(Times(Times(squared(squared(squared(squared(Lit(8))))), squared(squared(Lit(8)))), Lit(4))),
+          Lit(0), body, Lit(0))
+
+-- 9 to the power 16 fits and 9 to the power 32 does not.
+example outcome(Spec(0, 9, "ab", 5, squared(squared(squared(squared(Lit(9))))), Lit(1)), 3, VDot, [], 0) = Gives(1853020188851841)
+example outcome(Spec(0, 9, "ab", 5, squared(squared(squared(squared(squared(Lit(9)))))), Lit(1)), 3, VDot, [], 0) = Fault
+
+-- The largest number and one more, by adding.
+example outcome(Spec(0, 9, "ab", 5, at_half(Plus(K, Minus(K, Lit(1)))), Lit(1)), 3, VDot, [], 0) = Gives(most())
+example outcome(Spec(0, 9, "ab", 5, at_half(Plus(K, K)), Lit(1)), 3, VDot, [], 0) = Fault
+
+-- The smallest number and one less, by taking away.
+example outcome(Spec(0, 9, "ab", 5, at_half(Minus(Minus(Lit(0), K), K)), Lit(1)), 3, VDot, [], 0) = Gives(least())
+example outcome(Spec(0, 9, "ab", 5, at_half(Minus(Minus(Minus(Lit(0), K), K), Lit(1))), Lit(1)), 3, VDot, [], 0) = Fault
+
+-- The same ends by multiplying, with each pair of signs.
+example outcome(Spec(0, 9, "ab", 5, at_half(Times(Plus(K, Minus(K, Lit(1))), Lit(1))), Lit(1)), 3, VDot, [], 0) = Gives(most())
+example outcome(Spec(0, 9, "ab", 5, at_half(Times(K, Lit(2))), Lit(1)), 3, VDot, [], 0) = Fault
+example outcome(Spec(0, 9, "ab", 5, at_half(Times(Minus(Lit(0), K), Lit(2))), Lit(1)), 3, VDot, [], 0) = Gives(least())
+example outcome(Spec(0, 9, "ab", 5, at_half(Times(Lit(2), Minus(Lit(0), K))), Lit(1)), 3, VDot, [], 0) = Gives(least())
+example outcome(Spec(0, 9, "ab", 5, at_half(Times(Minus(Lit(0), K), Minus(Lit(0), Lit(2)))), Lit(1)), 3, VDot, [], 0) = Fault
+example outcome(Spec(0, 9, "ab", 5, at_half(Times(Plus(Minus(Lit(0), K), Minus(Lit(1), K)), Minus(Lit(0), Lit(1)))), Lit(1)), 3, VDot, [], 0) = Gives(most())
+example outcome(Spec(0, 9, "ab", 5, at_half(Times(Minus(Minus(Lit(0), K), K), Minus(Lit(0), Lit(1)))), Lit(1)), 3, VDot, [], 0) = Fault
+
+-- A number too large in a branch that is not taken does not count.
+example outcome(Spec(0, 9, "ab", 5, at_half(Pick(HasFuel, Plus(K, K), Lit(7))), Lit(1)), 3, VDot, [], 0) = Gives(7)
 ```
 
 ## How long a chain of calls may be
@@ -374,15 +572,9 @@ requirement down(n: int) -> int = if n <= 0 then 0 else 1 + down(n - 1)
 ```spec
 term Deep: int, 9990..10010
 
-requirement countdown(n: Deep) -> Outcome in python
-```
+requirement countdown(n: Deep) -> Outcome
+  = if n + 1 <= 10000 then Gives(n) else Fault
 
-```python
-def countdown(n):
-    return {"Gives": [n]} if n + 1 <= 10000 else {"Fault": []}
-```
-
-```spec
 example countdown(9999) = Gives(9999)
 example countdown(10000) = Fault
 ```
@@ -402,12 +594,7 @@ requirement climb(n: int) -> int = if n <= 0 then 0 else max(climb(n - 1), climb
 ```spec
 term Height: int, 0..200
 
-requirement climb(n: Height) -> Outcome in python
-```
-
-```python
-def climb(n):
-    return {"Gives": [n]}
+requirement climb(n: Height) -> Outcome = Gives(n)
 ```
 
 ## Not checked

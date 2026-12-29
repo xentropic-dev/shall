@@ -12,6 +12,7 @@ const PREC = {
   multiply: 8,
   negate: 9,
   call: 10,
+  field: 11,
 };
 
 const commaSep1 = rule => seq(rule, repeat(seq(',', rule)));
@@ -23,6 +24,8 @@ module.exports = grammar({
   extras: $ => [/\s/, $.comment],
 
   word: $ => $.identifier,
+
+  conflicts: $ => [[$.with_expression]],
 
   rules: {
     source_file: $ => repeat($._item),
@@ -50,10 +53,13 @@ module.exports = grammar({
     // A term that is one of several cases, each carrying its own values.
     cases: $ => seq(optional('|'), $.case, repeat(seq('|', $.case))),
 
+    // A case may name its values, all or none: Reading(fence: Fence, line: int)
     case: $ => seq(
       field('name', $.identifier),
-      optional(seq('(', commaSep1($._type), ')')),
+      optional(seq('(', commaSep1(choice($._type, $.case_field)), ')')),
     ),
+
+    case_field: $ => seq(field('name', $.identifier), ':', field('type', $._type)),
 
     range: $ => seq(
       field('low', $._bound),
@@ -83,6 +89,7 @@ module.exports = grammar({
     language: _ => 'python',
 
     // define numerals(n: int) -> text = ...
+    // define digit_at(digits: text, place: int) -> int where place < len(digits) = ...
     // Like a requirement, but implementations are not asked to provide it.
     definition: $ => seq(
       'define',
@@ -90,6 +97,7 @@ module.exports = grammar({
       field('parameters', $.parameters),
       '->',
       field('result', $._type),
+      optional(seq('where', field('condition', $._expression))),
       '=',
       field('body', $._expression),
     ),
@@ -102,7 +110,7 @@ module.exports = grammar({
 
     list_type: $ => seq('list', 'of', field('item', $._type)),
 
-    primitive_type: _ => choice('int', 'f32', 'text', 'bool'),
+    primitive_type: _ => choice('int', 'f32', 'big', 'f64', 'text', 'bool'),
 
     type_name: $ => $.identifier,
 
@@ -136,6 +144,13 @@ module.exports = grammar({
       $.match_expression,
       $.binary_expression,
       $.unary_expression,
+      $.with_expression,
+      $._primary,
+    ),
+
+    // What a dot or the word `with` may follow.
+    _primary: $ => choice(
+      $.field_expression,
       $.call,
       $.parenthesized,
       $.list,
@@ -145,6 +160,27 @@ module.exports = grammar({
       $.string,
       $.boolean,
     ),
+
+    // state.line
+    field_expression: $ => prec(PREC.field, seq(
+      field('value', $._primary),
+      '.',
+      field('field', $.identifier),
+    )),
+
+    // state with line = state.line + 1, fence = Closed
+    // It changes the one thing just before it, and each new value reaches
+    // as far right as it can.
+    // After a comma, a name and an `=` are the next field. Any other comma
+    // belongs to whatever the copy sits in, which takes two tokens to tell.
+    with_expression: $ => seq(
+      field('value', $._primary),
+      'with',
+      $.field_value,
+      repeat(seq(',', $.field_value)),
+    ),
+
+    field_value: $ => prec.right(seq(field('field', $.identifier), '=', field('value', $._expression))),
 
     // `if` and `let` reach as far right as they can.
     if_expression: $ => prec.right(seq(
@@ -163,23 +199,43 @@ module.exports = grammar({
       repeat1($.match_arm),
     )),
 
+    // | Neg(Int(0)) -> ...      | Int(_) | Float(_) -> ...      | else -> ...
     match_arm: $ => prec.right(seq(
       '|',
       choice(
-        seq(field('case', $.identifier), optional(field('names', $.case_names))),
+        seq(field('pattern', $._pattern), repeat(seq('|', field('pattern', $._pattern)))),
         'else',
       ),
       '->',
       field('body', $._expression),
     )),
 
-    case_names: $ => seq('(', commaSep1($.identifier), ')'),
+    // A word with a capital letter is a case, any other word a name.
+    _pattern: $ => choice(
+      $.case_pattern,
+      $.wildcard,
+      alias($.identifier, $.pattern_name),
+      $.integer,
+      $.negative,
+      $.string,
+      $.boolean,
+    ),
 
+    case_pattern: $ => seq(field('case', $.identifier), '(', commaSep1($._pattern), ')'),
+
+    wildcard: _ => '_',
+
+    // let total = a + b in ...
+    // let Box(side) = shape else 0 in ...
     let_expression: $ => prec.right(seq(
       'let',
-      field('name', $.identifier),
+      choice(
+        field('name', $.identifier),
+        field('pattern', $.case_pattern),
+      ),
       '=',
       field('value', $._expression),
+      optional(seq('else', field('otherwise', $._expression))),
       'in',
       field('body', $._expression),
     )),

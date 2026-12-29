@@ -1,5 +1,5 @@
 #!/bin/sh
-# Checks Shall against its own requirements in docs/reqs. Those are written
+# Checks Shall against its own requirements in docs/reqs. Some are written
 # in Python for now, so this needs a build with the bootstrap feature, and
 # python3.
 set -e

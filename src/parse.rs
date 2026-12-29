@@ -4,9 +4,9 @@
 use crate::ast::*;
 use crate::lex::{lex, Tok, Token};
 
-const RESERVED: [&str; 19] = [
+const RESERVED: [&str; 21] = [
     "term", "requirement", "define", "example", "property", "for", "all", "if", "then", "else", "let", "in",
-    "and", "or", "not", "implies", "is", "rejected", "match",
+    "and", "or", "not", "implies", "is", "rejected", "match", "where", "with",
 ];
 
 pub fn is_reserved(word: &str) -> bool {
@@ -95,6 +95,9 @@ impl Parser {
         if is_reserved(&s) {
             return Err(Diag::new(line, format!("`{s}` is a reserved word and cannot be used as a name")));
         }
+        if s == "_" {
+            return Err(Diag::new(line, "`_` stands for any value in a pattern and cannot be used as a name".to_string()));
+        }
         Ok(s)
     }
 
@@ -113,6 +116,15 @@ impl Parser {
             self.i += 1;
         }
         hit
+    }
+
+    fn starts_with_capital(&self) -> bool {
+        matches!(self.peek(), Tok::Ident(s) if s.starts_with(|c: char| c.is_ascii_uppercase()))
+    }
+
+    /// Whether the next two tokens are a name and the given symbol.
+    fn name_then(&self, s: &'static str) -> bool {
+        matches!(self.peek(), Tok::Ident(_)) && self.toks.get(self.i + 1).is_some_and(|t| t.tok == Tok::Sym(s))
     }
 
     fn eat_word(&mut self, w: &str) -> bool {
@@ -139,13 +151,19 @@ impl Parser {
         self.sym(":")?;
         // term Token: Name(text) | Int(int)      A case starts with a capital.
         let leading = self.eat_sym("|");
-        if leading || matches!(self.peek(), Tok::Ident(s) if s.starts_with(|c: char| c.is_ascii_uppercase())) {
+        if leading || self.starts_with_capital() {
             let mut cases = Vec::new();
             loop {
+                let case_line = self.line();
                 let case = self.name("a case name")?;
-                let mut fields = Vec::new();
+                let (mut fields, mut names) = (Vec::new(), Vec::new());
                 if self.eat_sym("(") {
                     loop {
+                        // term State: Reading(fence: Fence, line: int)      A value may be named.
+                        if self.name_then(":") {
+                            names.push(self.name("a field name")?);
+                            self.sym(":")?;
+                        }
                         fields.push(self.type_ref("a type or term name")?);
                         if self.eat_sym(")") {
                             break;
@@ -153,7 +171,10 @@ impl Parser {
                         self.sym(",")?;
                     }
                 }
-                cases.push(CaseDecl { name: case, fields });
+                if !names.is_empty() && names.len() != fields.len() {
+                    return Err(Diag::new(case_line, format!("case `{case}` must name all of its values or none of them")));
+                }
+                cases.push(CaseDecl { name: case, fields, names });
                 if !self.eat_sym("|") {
                     return Ok(TermDecl { name, base: String::new(), cases, range: None, alphabet: None, line });
                 }
@@ -224,6 +245,8 @@ impl Parser {
         self.sym(")")?;
         self.sym("->")?;
         let ret = self.type_ref("a result type")?;
+        // define digit_at(digits: text, place: int) -> int where place < len(digits) = ...
+        let cond = if self.eat_word("where") { Some(self.expr()?) } else { None };
         // requirement tokens(source: Source) -> Lexed in python
         let body = if self.eat_word("in") {
             self.word("python")?;
@@ -232,7 +255,7 @@ impl Parser {
             self.sym("=")?;
             self.expr()?
         };
-        Ok(ReqDecl { name, params, ret, body, line, helper })
+        Ok(ReqDecl { name, params, ret, cond, body, line, helper })
     }
 
     // example greet("world") = "Hello, world!"
@@ -287,9 +310,25 @@ impl Parser {
             return Ok(Expr { kind: Kind::If(c.into(), t.into(), f.into()), line });
         }
         if self.eat_word("let") {
-            let name = self.name("a name")?;
+            // let Box(side) = shape else 0 in side      A capital starts a case to take apart.
+            if self.starts_with_capital() {
+                let pat = self.pattern()?;
+                self.sym("=")?;
+                let value = self.expr()?;
+                let otherwise = if self.eat_word("else") { Some(Box::new(self.expr()?)) } else { None };
+                self.word("in")?;
+                let body = self.expr()?;
+                return Ok(Expr { kind: Kind::LetCase(pat, value.into(), otherwise, body.into()), line });
+            }
+            let name = self.name("a name, or a case to take apart")?;
             self.sym("=")?;
             let value = self.expr()?;
+            if matches!(self.peek(), Tok::Ident(s) if s == "else") {
+                return Err(Diag::new(
+                    self.line(),
+                    format!("`let {name} = ...` always gives `{name}` a value, so it takes no `else`"),
+                ));
+            }
             self.word("in")?;
             let body = self.expr()?;
             return Ok(Expr { kind: Kind::Let(name, value.into(), body.into()), line });
@@ -305,20 +344,17 @@ impl Parser {
                     otherwise = Some(Box::new(self.expr()?));
                     break;
                 }
-                let case = self.name("a case name or `else`")?;
-                let mut binds = Vec::new();
-                if self.eat_sym("(") {
-                    loop {
-                        binds.push(self.name("a name for this value")?);
-                        if self.eat_sym(")") {
-                            break;
-                        }
-                        self.sym(",")?;
+                // | Dot | Box(_) -> ...      Patterns that share a branch.
+                let mut pats = vec![self.pattern()?];
+                while self.eat_sym("|") {
+                    if matches!(self.peek(), Tok::Ident(s) if s == "else") {
+                        return self.fail("a pattern; `else` is a branch of its own");
                     }
+                    pats.push(self.pattern()?);
                 }
                 self.sym("->")?;
                 let body = self.expr()?;
-                arms.push(Arm { case, binds, body, line: arm_line });
+                arms.push(Arm { pats, body, line: arm_line });
             }
             if arms.is_empty() && otherwise.is_none() {
                 return self.fail("`|` and the first case of the match");
@@ -326,6 +362,55 @@ impl Parser {
             return Ok(Expr { kind: Kind::Match(subject.into(), arms, otherwise), line });
         }
         self.binary(0)
+    }
+
+    /// What a branch of a `match` starts with, or what a `let` takes apart:
+    /// `_`, a name, an int, a text, a bool, or a case holding more patterns.
+    fn pattern(&mut self) -> R<Pat> {
+        const WANTED: &str = "a pattern: a case, a name, `_`, an int, a text, true or false";
+        let line = self.line();
+        let negative = self.eat_sym("-");
+        let pat = match self.peek().clone() {
+            Tok::Int(n) => Pat::Lit(Value::Int(if negative { -n } else { n })),
+            Tok::Float(x) => Pat::Lit(Value::F32(if negative { -x } else { x })),
+            _ if negative => return self.fail("a number"),
+            Tok::Str(s) => Pat::Lit(Value::Text(s)),
+            Tok::Ident(s) if s == "true" => Pat::Lit(Value::Bool(true)),
+            Tok::Ident(s) if s == "false" => Pat::Lit(Value::Bool(false)),
+            Tok::Ident(s) if s == "_" => Pat::Any,
+            Tok::Ident(s) if is_reserved(&s) => return self.fail(WANTED),
+            Tok::Ident(s) if self.starts_with_capital() => {
+                self.i += 1;
+                let mut inner = Vec::new();
+                if self.eat_sym("(") {
+                    loop {
+                        if self.name_then(":") {
+                            return Err(Diag::new(
+                                self.line(),
+                                format!("the values of `{s}` are taken apart by position, not by field name"),
+                            ));
+                        }
+                        inner.push(self.pattern()?);
+                        if self.eat_sym(")") {
+                            break;
+                        }
+                        self.sym(",")?;
+                    }
+                }
+                return Ok(Pat::Case(s, inner));
+            }
+            Tok::Ident(s) => {
+                self.i += 1;
+                if *self.peek() == Tok::Sym("(") {
+                    return Err(Diag::new(line, format!("`{s}` is not a case: a case starts with a capital letter")));
+                }
+                return Ok(Pat::Name(s));
+            }
+            Tok::Sym("[") => return Err(Diag::new(line, "a pattern cannot hold a list".to_string())),
+            _ => return self.fail(WANTED),
+        };
+        self.i += 1;
+        Ok(pat)
     }
 
     /// (operator, precedence, right-associative)
@@ -380,7 +465,40 @@ impl Parser {
             };
             return Ok(Expr { kind, line });
         }
-        self.primary()
+        self.postfix()
+    }
+
+    /// A value followed by any number of `.field`, then perhaps one
+    /// `with field = x, ...`. Both bind more tightly than any operator.
+    fn postfix(&mut self) -> R<Expr> {
+        let mut e = self.primary()?;
+        loop {
+            let line = self.line();
+            if self.eat_sym(".") {
+                let field = self.name("a field name after `.`")?;
+                e = Expr { kind: Kind::Field(e.into(), field), line };
+            } else if self.eat_word("with") {
+                let mut fields = Vec::new();
+                loop {
+                    let field = self.name("a field name after `with`")?;
+                    self.sym("=")?;
+                    // Each new value reaches as far right as it can.
+                    fields.push((field, self.expr()?));
+                    // After a comma, a name and an `=` are the next field.
+                    // Any other comma belongs to whatever this copy sits in.
+                    if *self.peek() == Tok::Sym(",") && self.toks.get(self.i + 1).is_some_and(|t| matches!(t.tok, Tok::Ident(_)))
+                        && self.toks.get(self.i + 2).is_some_and(|t| t.tok == Tok::Sym("="))
+                    {
+                        self.i += 1;
+                    } else {
+                        break;
+                    }
+                }
+                return Ok(Expr { kind: Kind::With(e.into(), fields), line });
+            } else {
+                return Ok(e);
+            }
+        }
     }
 
     fn primary(&mut self) -> R<Expr> {
@@ -409,9 +527,18 @@ impl Parser {
             Tok::Ident(s) if s == "true" => Kind::Lit(Value::Bool(true)),
             Tok::Ident(s) if s == "false" => Kind::Lit(Value::Bool(false)),
             Tok::Ident(s) if is_reserved(&s) => return self.fail("a value"),
+            Tok::Ident(s) if s == "_" => {
+                return Err(Diag::new(line, "`_` stands for any value in a pattern; it is not a value itself".to_string()))
+            }
             Tok::Ident(s) => {
                 self.i += 1;
                 if self.eat_sym("(") {
+                    if self.name_then(":") {
+                        return Err(Diag::new(
+                            self.line(),
+                            format!("the values of `{s}` are given by position, not by field name"),
+                        ));
+                    }
                     let args = self.args()?;
                     return Ok(Expr { kind: Kind::Call(s, args), line });
                 }

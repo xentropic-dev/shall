@@ -1,0 +1,104 @@
+================================================================================
+Patterns that nest, hold literals and share a branch
+================================================================================
+
+define h(e: Expr) -> Expr
+  = match e
+      | Neg(Int(0)) -> Int(0)
+      | Neg(Neg(x)) -> x
+      | Int(_) | Float(_) | Nothing -> e
+      | Named("a", true, -1) -> e
+      | else -> Neg(e)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (definition
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_name
+          (identifier))))
+    (type_name
+      (identifier))
+    (match_expression
+      (identifier)
+      (match_arm
+        (case_pattern
+          (identifier)
+          (case_pattern
+            (identifier)
+            (integer)))
+        (call
+          (identifier)
+          (arguments
+            (integer))))
+      (match_arm
+        (case_pattern
+          (identifier)
+          (case_pattern
+            (identifier)
+            (pattern_name)))
+        (identifier))
+      (match_arm
+        (case_pattern
+          (identifier)
+          (wildcard))
+        (case_pattern
+          (identifier)
+          (wildcard))
+        (pattern_name)
+        (identifier))
+      (match_arm
+        (case_pattern
+          (identifier)
+          (string
+            (string_content))
+          (boolean)
+          (negative
+            (integer)))
+        (identifier))
+      (match_arm
+        (call
+          (identifier)
+          (arguments
+            (identifier)))))))
+
+================================================================================
+A let that takes a case apart
+================================================================================
+
+define h(s: Shape) -> int
+  = let Box(side) = s else 0 in
+    let Dot = s else side in
+    let Two(l, _) = both in side
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (definition
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_name
+          (identifier))))
+    (primitive_type)
+    (let_expression
+      (case_pattern
+        (identifier)
+        (pattern_name))
+      (identifier)
+      (integer)
+      (let_expression
+        (identifier)
+        (identifier)
+        (identifier)
+        (let_expression
+          (case_pattern
+            (identifier)
+            (pattern_name)
+            (wildcard))
+          (identifier)
+          (identifier))))))

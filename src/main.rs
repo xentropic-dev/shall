@@ -1,4 +1,5 @@
 mod ast;
+mod big;
 mod check;
 mod doc;
 mod eval;
@@ -153,10 +154,27 @@ fn let_names(e: &Expr, out: &mut HashSet<String>) {
             let_names(a, out);
             let_names(b, out);
         }
+        Kind::LetCase(pat, a, otherwise, b) => {
+            let mut named = Vec::new();
+            pat.names(&mut named);
+            out.extend(named.into_iter().map(String::from));
+            let_names(a, out);
+            let_names(b, out);
+            if let Some(e) = otherwise {
+                let_names(e, out);
+            }
+        }
+        Kind::Field(a, _) => let_names(a, out),
+        Kind::With(a, fields) => {
+            let_names(a, out);
+            fields.iter().for_each(|(_, e)| let_names(e, out));
+        }
         Kind::Match(subject, arms, otherwise) => {
             let_names(subject, out);
             for arm in arms {
-                out.extend(arm.binds.iter().cloned());
+                let mut named = Vec::new();
+                arm.pats.iter().for_each(|p| p.names(&mut named));
+                out.extend(named.into_iter().map(String::from));
                 let_names(&arm.body, out);
             }
             if let Some(e) = otherwise {
@@ -169,14 +187,18 @@ fn let_names(e: &Expr, out: &mut HashSet<String>) {
 /// Everything prose is allowed to mention in backticks.
 fn known_names(m: &Model) -> HashSet<String> {
     let mut known: HashSet<String> = HashSet::new();
-    known.extend(["int", "f32", "text", "bool", "list", "of", "items", "spec", "result"].map(String::from));
+    known.extend(["int", "f32", "big", "f64", "text", "bool", "list", "of", "items", "spec", "result", "_"].map(String::from));
     known.extend(check::BUILTINS.map(String::from));
     known.extend(m.terms.iter().map(|t| t.name.clone()));
     known.extend(m.cases.all.iter().map(|c| c.name.clone()));
+    known.extend(m.cases.all.iter().flat_map(|c| c.names.iter().cloned()));
     for r in &m.reqs {
         known.insert(r.name.clone());
         known.extend(r.params.iter().map(|(n, _)| n.clone()));
         let_names(&r.body, &mut known);
+        if let Some(cond) = &r.cond {
+            let_names(cond, &mut known);
+        }
     }
     for p in &m.props {
         known.extend(p.vars.iter().map(|(n, _)| n.clone()));
@@ -334,29 +356,100 @@ fn inputs(types: &[&Type], cases: usize, rng: &mut Rng, known: &Cases) -> (Vec<V
 pub const HOLD_LIMIT: Duration = Duration::from_secs(2);
 const MATCH_LIMIT: Duration = Duration::from_secs(5);
 
-/// Runs `check` on each input until one fails or the time runs out.
-/// Returns how many were tried and the first failure.
-pub fn sweep(
-    all: &[Vec<Value>],
-    limit: Option<Duration>,
-    mut check: impl FnMut(&[Value]) -> Option<String>,
-) -> (usize, Option<String>) {
-    let start = Instant::now();
-    for (i, vals) in all.iter().enumerate() {
-        if let Some(why) = check(vals) {
-            return (i + 1, Some(why));
-        }
-        if limit.is_some_and(|l| i % 8 == 7 && start.elapsed() > l) {
-            return (i + 1, None);
-        }
-    }
-    (all.len(), None)
+/// What a check makes of one input.
+pub enum Verdict {
+    Held,
+    /// The input breaks the condition a definition gives after `where`, so
+    /// the definition says nothing about it. It does not count as tried.
+    PassedOver,
+    Failed(String),
 }
 
-fn coverage(tried: usize, of: usize, every: bool) -> String {
+pub struct Swept {
+    /// How many inputs were tried, not counting those passed over.
+    pub tried: usize,
+    pub passed_over: usize,
+    /// Whether the time ran out before the inputs did.
+    pub cut_short: bool,
+    pub failure: Option<String>,
+}
+
+/// Runs `check` on each input until one fails, `most` have been tried or
+/// the time runs out.
+pub fn sweep(
+    all: &[Vec<Value>],
+    most: usize,
+    limit: Option<Duration>,
+    mut check: impl FnMut(&[Value]) -> Verdict,
+) -> Swept {
+    let start = Instant::now();
+    let mut swept = Swept { tried: 0, passed_over: 0, cut_short: false, failure: None };
+    for (i, vals) in all.iter().enumerate() {
+        if swept.tried >= most {
+            break;
+        }
+        match check(vals) {
+            Verdict::Held => swept.tried += 1,
+            Verdict::PassedOver => swept.passed_over += 1,
+            Verdict::Failed(why) => {
+                swept.tried += 1;
+                swept.failure = Some(why);
+                break;
+            }
+        }
+        if limit.is_some_and(|l| i % 8 == 7 && i + 1 < all.len() && start.elapsed() > l) {
+            swept.cut_short = true;
+            break;
+        }
+    }
+    swept
+}
+
+/// For each input wanted for a definition with a condition, how many are
+/// generated in the hope that enough of them keep it.
+const DRAWS: usize = 10;
+
+/// The inputs to try a requirement or definition on, whether they are all
+/// there are, and how many of them to try at most.
+pub fn inputs_for(req: &Req, cases: usize, rng: &mut Rng, known: &Cases) -> (Vec<Vec<Value>>, bool, usize) {
+    let types: Vec<&Type> = req.params.iter().map(|(_, t)| t).collect();
+    let draws = if req.cond.is_some() { cases.saturating_mul(DRAWS) } else { cases };
+    let (all, every) = inputs(&types, draws, rng, known);
+    let most = if every { all.len() } else { cases };
+    (all, every, most)
+}
+
+/// Whether a requirement or definition gives an answer for an input.
+/// A failure says why not, without naming the call.
+pub fn answers(it: &Interp, req: &Req, vals: &[Value]) -> Verdict {
+    match it.meets(req, vals) {
+        Ok(true) => {}
+        Ok(false) => return Verdict::PassedOver,
+        Err(Stop::Fault { line, msg }) => {
+            return Verdict::Failed(format!("its condition cannot be worked out: {msg} (line {line})"))
+        }
+        Err(Stop::Rejected(msg)) => return Verdict::Failed(msg),
+    }
+    match outcome(it, req, vals) {
+        Ok(_) => Verdict::Held,
+        Err(why) => Verdict::Failed(why),
+    }
+}
+
+/// What to say when no input tried keeps a definition's condition.
+pub fn none_met(req: &Req, looked_at: usize) -> String {
+    format!(
+        "none of the {} tried {} the condition of `{}`, so nothing was checked",
+        noun(looked_at, "input", "inputs"),
+        if looked_at == 1 { "meets" } else { "meet" },
+        req.name
+    )
+}
+
+fn coverage(tried: usize, cut_short: bool, every: bool) -> String {
     if every {
         format!("all {} possible inputs", count(tried))
-    } else if tried < of {
+    } else if cut_short {
         format!("{} generated inputs (stopped at the time limit; --cases N runs exactly N)", count(tried))
     } else {
         format!("{} generated inputs", count(tried))
@@ -429,20 +522,20 @@ fn hold(args: &[String]) -> i32 {
             let label = format!("{} (line {})", l.doc.section(p.line), p.line);
             let (all, every) = inputs(&types, o.cases, &mut rng, &m.cases);
             let limit = (!every && !o.exact).then_some(HOLD_LIMIT);
-            let (tried, failure) = sweep(&all, limit, |vals| {
+            let swept = sweep(&all, all.len(), limit, |vals| {
                 let mut env = p.vars.iter().map(|(n, _)| n.as_str()).zip(vals.iter().cloned()).collect();
                 match it.eval(&p.body, &mut env) {
-                    Ok(Value::Bool(true)) => None,
-                    Ok(_) => Some(format!("fails for {}", bindings(&names, vals))),
+                    Ok(Value::Bool(true)) => Verdict::Held,
+                    Ok(_) => Verdict::Failed(format!("fails for {}", bindings(&names, vals))),
                     Err(Stop::Fault { line, msg }) => {
-                        Some(format!("cannot be computed for {}: {msg} (line {line})", bindings(&names, vals)))
+                        Verdict::Failed(format!("cannot be computed for {}: {msg} (line {line})", bindings(&names, vals)))
                     }
-                    Err(Stop::Rejected(msg)) => Some(msg),
+                    Err(Stop::Rejected(msg)) => Verdict::Failed(msg),
                 }
             });
-            match failure {
-                None if every => println!("  ✓ {label}: proved by checking {}", coverage(tried, all.len(), true)),
-                None => println!("  ✓ {label}: holds for {}", coverage(tried, all.len(), false)),
+            match swept.failure {
+                None if every => println!("  ✓ {label}: proved by checking {}", coverage(swept.tried, false, true)),
+                None => println!("  ✓ {label}: holds for {}", coverage(swept.tried, swept.cut_short, false)),
                 Some(why) => {
                     problems += 1;
                     println!("  ✗ {label}: {why}");
@@ -453,14 +546,24 @@ fn hold(args: &[String]) -> i32 {
 
     println!("\nRequirements and definitions");
     for req in &m.reqs {
-        let types: Vec<&Type> = req.params.iter().map(|(_, t)| t).collect();
-        let (all, every) = inputs(&types, o.cases, &mut rng, &m.cases);
+        let (all, every, most) = inputs_for(req, o.cases, &mut rng, &m.cases);
         let limit = (!every && !o.exact).then_some(HOLD_LIMIT);
-        let (tried, failure) = sweep(&all, limit, |vals| {
-            outcome(&it, req, vals).err().map(|why| format!("{}: {why}", show_call(req, vals)))
+        let swept = sweep(&all, most, limit, |vals| match answers(&it, req, vals) {
+            Verdict::Failed(why) => Verdict::Failed(format!("{}: {why}", show_call(req, vals))),
+            other => other,
         });
-        match failure {
-            None => println!("  ✓ {}: gives an answer for {}", req.name, coverage(tried, all.len(), every)),
+        // Inputs that break a definition's condition were passed over. If
+        // that was all of them, nothing was checked.
+        let kept = if req.cond.is_some() { " that meet its condition" } else { "" };
+        match swept.failure {
+            None if req.cond.is_some() && swept.tried == 0 => {
+                problems += 1;
+                println!("  ✗ {}", none_met(req, swept.passed_over));
+            }
+            None => {
+                let covered = coverage(swept.tried, swept.cut_short, every);
+                println!("  ✓ {}: gives an answer for {covered}{kept}", req.name);
+            }
             Some(why) => {
                 problems += 1;
                 println!("  ✗ {why}");
@@ -502,6 +605,12 @@ fn typed(base: &Base, cases: &Cases, j: &Json) -> Option<Value> {
     match base {
         Base::Int => j.as_i64().map(Value::Int),
         Base::F32 => j.as_f64().map(|x| Value::F32(x as f32)).filter(|v| matches!(v, Value::F32(x) if x.is_finite())),
+        // A big is a number, or its digits in quotes when it is too long for one.
+        Base::Big => match j.as_str() {
+            Some(digits) => big::Big::from_signed(digits).map(Value::Big),
+            None => j.as_i64().map(|n| Value::Big(big::Big::from_int(n))),
+        },
+        Base::F64 => j.as_f64().filter(|x| x.is_finite()).map(Value::F64),
         Base::Text => j.as_str().map(|s| Value::Text(s.to_string())),
         Base::Bool => j.as_bool().map(Value::Bool),
         Base::List(item) => all(j.as_array()?, &|_, each| typed(item, cases, each)).map(Value::List),
@@ -754,6 +863,8 @@ fn give(args: &[String]) -> i32 {
         let parsed = match &ty.base {
             Base::Int => text.parse().ok().map(Value::Int),
             Base::F32 => text.parse().ok().filter(|x: &f32| x.is_finite()).map(Value::F32),
+            Base::Big => big::Big::from_signed(text).map(Value::Big),
+            Base::F64 => text.parse().ok().filter(|x: &f64| x.is_finite()).map(Value::F64),
             Base::Text => Some(Value::Text(text.clone())),
             Base::Bool => text.parse().ok().map(Value::Bool),
             // A list or a case is written as JSON, for example '["..#", "..."]',
@@ -763,7 +874,7 @@ fn give(args: &[String]) -> i32 {
         match parsed {
             Some(v) => vals.push(v),
             None => {
-                eprintln!("`{text}` is not {} {} for `{pname}`", if ty.base == Base::Int { "an" } else { "a" }, ty.base);
+                eprintln!("`{text}` is not {} {} for `{pname}`", if matches!(ty.base, Base::Int | Base::F64) { "an" } else { "a" }, ty.base);
                 return 2;
             }
         }
@@ -804,4 +915,140 @@ fn decide(args: &[String]) -> i32 {
         }
     }
     1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What `shall hold` finds for one definition of a spec: how many inputs
+    /// it tried, how many it passed over, and the problem it reports if any.
+    fn held(source: &str, name: &str, cases: usize) -> (Swept, bool, Option<String>) {
+        let text = format!("```spec\n{source}\n```\n");
+        let analysis = analyze(&text);
+        let model = analysis.model.unwrap_or_else(|| panic!("{}", analysis.diags[0].msg));
+        let it = Interp::new(&model);
+        let req = model.find(name).expect("defined");
+        let (all, every, most) = inputs_for(req, cases, &mut Rng::new(11), &model.cases);
+        let swept = sweep(&all, most, None, |vals| answers(&it, req, vals));
+        let problem = match &swept.failure {
+            Some(why) => Some(why.clone()),
+            None if req.cond.is_some() && swept.tried == 0 => Some(none_met(req, swept.passed_over)),
+            None => None,
+        };
+        (swept, every, problem)
+    }
+
+    const SMALL: &str = "term Small: int, 0..3\n";
+
+    /// Inputs that break a condition are neither tried nor a problem, and
+    /// when every input can be listed the count is of those that keep it.
+    #[test]
+    fn hold_passes_over_inputs_that_break_a_condition() {
+        let spec = format!("{SMALL}define gap(a: Small, b: Small) -> int where b < a = 6 / (a - b)");
+        let (swept, every, problem) = held(&spec, "gap", 1_000);
+        assert!(every);
+        assert_eq!((swept.tried, swept.passed_over), (6, 10));
+        assert_eq!(problem, None);
+    }
+
+    /// Without the condition the same definition has inputs with no answer.
+    #[test]
+    fn hold_reports_what_a_condition_would_have_ruled_out() {
+        let spec = format!("{SMALL}define gap(a: Small, b: Small) -> int = 6 / (a - b)");
+        let (_, _, problem) = held(&spec, "gap", 1_000);
+        assert_eq!(problem.as_deref(), Some("division by zero (line 3)"));
+    }
+
+    #[test]
+    fn hold_still_reports_a_fault_on_an_input_that_keeps_the_condition() {
+        let spec = format!("{SMALL}define gap(a: Small, b: Small) -> int where b <= a = 6 / (a - b)");
+        let (swept, _, problem) = held(&spec, "gap", 1_000);
+        assert_eq!(problem.as_deref(), Some("division by zero (line 3)"));
+        assert_eq!(swept.tried, 1, "a = 0, b = 0 is the first input that keeps the condition");
+    }
+
+    #[test]
+    fn hold_reports_a_fault_inside_a_condition() {
+        let spec = format!("{SMALL}define share(a: Small, b: Small) -> int where b % a == 0 = b / a");
+        let (_, _, problem) = held(&spec, "share", 1_000);
+        assert_eq!(problem.as_deref(), Some("its condition cannot be worked out: division by zero (line 3)"));
+    }
+
+    #[test]
+    fn hold_reports_a_condition_nothing_meets() {
+        let spec = format!("{SMALL}define never(a: Small) -> int where a > 5 = a");
+        let (swept, _, problem) = held(&spec, "never", 1_000);
+        assert_eq!((swept.tried, swept.passed_over), (0, 4));
+        assert_eq!(problem.as_deref(), Some("none of the 4 inputs tried meet the condition of `never`, so nothing was checked"));
+    }
+
+    /// With inputs that cannot be listed, more are drawn than are wanted, so
+    /// that enough of them keep the condition.
+    #[test]
+    fn hold_draws_extra_inputs_for_a_condition_on_generated_values() {
+        let spec = "define digit_at(digits: text, place: int) -> int\n  where 0 <= place and place < len(digits)\n  = code(char_at(digits, place))";
+        let (swept, every, problem) = held(spec, "digit_at", 200);
+        assert!(!every);
+        assert_eq!(problem, None);
+        assert_eq!(swept.tried, 200, "only {} of {} drawn kept the condition", swept.tried, swept.tried + swept.passed_over);
+        assert!(swept.passed_over > 0);
+    }
+
+    /// A definition with no condition is tried on exactly the inputs asked for.
+    #[test]
+    fn hold_tries_every_input_of_a_definition_without_a_condition() {
+        let (swept, every, problem) = held("define double(n: int) -> int = n + n", "double", 300);
+        assert!(!every);
+        assert_eq!((swept.tried, swept.passed_over, problem), (300, 0, None));
+    }
+
+    /// The generator builds values of cases with named fields like any others.
+    #[test]
+    fn generated_values_of_cases_with_named_fields_satisfy_their_terms() {
+        let text = "```spec\nterm Digit: int, 0..9\nterm State: Reading(words: list of text, at: Digit) | Done\n\
+                    define step(s: State) -> State = match s | Reading(w, d) -> Reading(w, d) | Done -> Done\n```\n";
+        let model = analyze(text).model.expect("checks");
+        let state = &model.find("step").expect("defined").params[0].1;
+        let mut rng = Rng::new(3);
+        for _ in 0..500 {
+            let made = gen::args(&[state], &mut rng, &model.cases);
+            assert!(state.admits(&made[0], &model.cases), "{} is outside State", made[0]);
+        }
+    }
+
+    /// Prose may mention the two number types and the functions that go with them.
+    #[test]
+    fn prose_may_mention_big_and_f64_and_their_functions() {
+        let text = "A `big` and an `f64`: `to_big`, `big_of`, `to_int`, `fits_int`, `to_f64`, `f32_from_bits`, `bits_of`.\n\n\
+                    ```spec\ndefine f(n: big) -> big = n\n```\n";
+        let analysis = analyze(text);
+        assert!(analysis.diags.is_empty(), "{}", analysis.diags[0].msg);
+    }
+
+    /// A big typed on the command line is a number, or digits in quotes
+    /// when it is too long for one; an f64 is a number.
+    #[test]
+    fn bigs_and_f64s_are_read_from_the_command_line() {
+        let cases = Cases::default();
+        let read = |base: Base, text: &str| typed(&base, &cases, &serde_json::from_str(text).expect("JSON")).map(|v| v.to_string());
+        assert_eq!(read(Base::list(Base::Big), "[7, \"-18446744073709551616\"]").as_deref(), Some("[7, -18446744073709551616]"));
+        assert_eq!(read(Base::Big, "1.5"), None);
+        assert_eq!(read(Base::list(Base::F64), "[1.5, -2, 0.1]").as_deref(), Some("[1.5, -2.0, 0.1]"));
+        assert_eq!(read(Base::F64, "\"1.5\""), None);
+    }
+
+    /// Prose may mention field names, the names a pattern gives, and the new words.
+    #[test]
+    fn prose_may_mention_fields_pattern_names_and_the_new_words() {
+        let text = "Uses `slice`, `where`, `with`, `_`, `line`, `rest` and `inner`.\n\n```spec\n\
+                    term State: Reading(line: int, words: list of text)\n\
+                    term Shape: Dot | Box(Shape)\n\
+                    define f(s: State) -> int = let Reading(_, rest) = s in len(rest)\n\
+                    define g(s: Shape) -> Shape = match s | Box(Box(inner)) -> inner | else -> s\n```\n";
+        let analysis = analyze(text);
+        assert!(analysis.diags.is_empty(), "{}", analysis.diags[0].msg);
+        let stale = analyze(&text.replace("`inner`", "`outer`"));
+        assert!(stale.diags[0].msg.contains("mentions `outer`"));
+    }
 }
