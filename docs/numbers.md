@@ -5,6 +5,10 @@ tool does not do it yet: today it has `int`, `f32`, `f64` and `big`, as the
 README describes. The reasons for the larger choices are in `docs/adr`, and
 the words are defined in `GLOSSARY.md`.
 
+Every detail is pinned in `docs/reqs`: `numbers.req.md`,
+`conversions.req.md` and `tolerance.req.md`. Where this page and they
+differ, they are right.
+
 The aim is that a requirement reads like the pseudocode in a textbook. An
 author writes `number` and says nothing more, or says exactly as much about
 size and precision as the requirement needs.
@@ -22,7 +26,8 @@ number                              any number
     └── f32                         about 7 significant figures
 ```
 
-Read `⊃` as "contains": every `u8` is a `u16`.
+Read `⊃` as "contains": every `u8` is a `u16`. Every `f32` is also an
+`f64`, since 64 bits hold any 32-bit value exactly.
 
 The four words from mathematics are the **plain types**. They say what kind
 of number a value is and nothing about how a machine holds it.
@@ -122,6 +127,10 @@ To have the answer in a narrower type again, write it: `f32(speed * count)`.
 - `/` means the same on sized integers: two `i64`s give an integer when it
   divides exactly and a real when it does not. `div`, `mod`, `quot` and `rem`
   stay in the sized type.
+- A quotient that is not exact is the real nearest the true quotient, in one
+  rounding.
+- Dividing by zero is an error in the spec. There is no `%`: it is `mod` or
+  `rem`, and `%` is only the percent sign of a tolerance.
 
 This is how published pseudocode is written. A midpoint is
 `⌊(low + high) / 2⌋`, with the floor shown. A size known to divide exactly is
@@ -148,8 +157,10 @@ neighbour instead, so its `round(2.5)` is 2.
 - **Up the tree happens by itself.** A `u8` may be used as a `natural`, an
   `integer` or a `number`. An `f32` may be used as an `f64` or a `real`.
 - **Down among the plain types is checked by the value.** A `number` may be
-  used where an integer is needed. If it turns out to have a fractional part,
-  that is an error in the spec.
+  used where an integer is needed. If it turns out to be a real, that is an
+  error in the spec, even a real as whole as 3.0.
+- **An integer may be used where a real is needed**, as in `sqrt(2)`. It
+  becomes the equal real, or is an error in the spec when there is none.
 - **To a sized type is written**, with the type's name: `f32(x)`, `i64(n)`,
   `u8(n)`.
 
@@ -186,6 +197,12 @@ either holds, can be added when a requirement needs it.
 What follows from a term having a tolerance:
 
 - An implementation's answer matches when it is within it.
+- A plain type is compared as a number, however the answer arrives: 3.0
+  matches the integer 3. JSON cannot tell the two apart.
+- A tolerance may be stated on a `number` term too, and applies when the
+  answer is a real.
+- A tolerance that is a share of the answer matches only exactly zero when
+  the right answer is zero. A quantity that can be zero wants an amount.
 - An example passes when the answer is within it. Nothing more is written:
   `example yards_between(96.0, 128.0) = 5.0`.
 
@@ -200,7 +217,8 @@ property for all dx: Pixels, dy: Pixels:
 other is a real or an integer. `sqrt(x) * sqrt(x) == x` is false for most
 `x`, and the checker says to write `within ... of` or to use a sized type.
 `<`, `<=`, `>` and `>=` are allowed, between reals and between an integer
-and a real, and are exact. `==` is allowed on integers and on sized types.
+and a real, and are exact. `==` is allowed on integers and on sized types. On a `number` it is allowed,
+and is an error in the spec when a side turns out to be a real.
 
 Each real inside a list or a case is compared by the tolerance of its own
 term. An answer that holds a real with no tolerance cannot be matched.
@@ -231,6 +249,11 @@ A spec that pins a precision on purpose keeps it. Its `f32` terms stay
 names change: `int` becomes `integer`, and the conversions take their new
 form.
 
-## Not yet decided
+## Inputs made up for each type
 
-- How inputs are made up for each type.
+- A `number`: an integer about half the time, a real the other half.
+- An `integer` or a `natural` with no range: mostly small, with the ends of
+  the sized types and a step either side of them, numbers around 2^53, and a
+  few of many digits.
+- A sized type: across its range, leaning on its ends.
+- A `real`: as an `f64` is today.
