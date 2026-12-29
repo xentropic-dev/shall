@@ -4,3 +4,4 @@ __pycache__/
 /editors/nvim/parser/
 /tree-sitter-shall/build/
 *.so
+/book/book/

@@ -4,8 +4,11 @@
 # archive when it finishes, so one slow or missing runner holds back only
 # its own archive.
 #
-# To release: set the version in Cargo.toml, commit, then
-#     git tag v0.1.1 && git push origin v0.1.1
+# To release: set the version in Cargo.toml on a branch, run `cargo build`
+# so that Cargo.lock follows, commit and push the branch. The main branch
+# takes the commit once the checks have passed on it:
+#     git push origin release-0.1.2:main
+#     git tag v0.1.2 && git push origin v0.1.2
 name: Release
 
 on:

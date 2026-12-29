@@ -1,0 +1,58 @@
+# Builds the documentation in book/ and publishes it to GitHub Pages, at
+# https://xentropic-dev.github.io/shall/
+#
+# This runs for the main branch only, and main takes a commit only once the
+# checks in check.yml have passed on it. Those build the same book and check
+# its specs with Shall, so that is not done again here.
+name: Docs site
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time. A newer one waits for the one that is running,
+# which is left to finish.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/configure-pages@v6
+
+      # The version and the checksum of its archive are pinned in the script.
+      - name: Install mdBook
+        run: |
+          book/install-mdbook.sh "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Build the book, with no warnings and no broken links
+        run: tests/book_build.sh
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: book/book
+
+  deploy:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

@@ -1,0 +1,21 @@
+# The documentation site, built with mdBook (book/install-mdbook.sh pins the
+# version) and served at
+# https://xentropic-dev.github.io/shall/
+[book]
+title = "Shall"
+description = "Executable requirements in Markdown. How to write a spec, the language it is written in, and how an implementation in any language is checked against it."
+language = "en"
+
+[output.html]
+# The site is served under /shall/. The 404 page needs this to find its
+# stylesheets and scripts from any address.
+site-url = "/shall/"
+git-repository-url = "https://github.com/xentropic-dev/shall"
+edit-url-template = "https://github.com/xentropic-dev/shall/edit/main/book/{path}"
+# Teaches the highlighter that mdBook ships the Shall language.
+additional-js = ["shall-highlight.js"]
+# Quotes and dashes in a spec must reach the reader as they were written.
+smart-punctuation = false
+
+[output.html.search]
+enable = true

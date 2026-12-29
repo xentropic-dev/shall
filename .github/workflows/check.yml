@@ -56,3 +56,23 @@ jobs:
 
       - name: Language server
         run: python3 tests/lsp_test.py
+
+  docs:
+    name: Docs
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # The version and the checksum of its archive are pinned in the script.
+      - name: Install mdBook
+        run: |
+          book/install-mdbook.sh "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Build the book, with no warnings and no broken links
+        run: tests/book_build.sh
+
+      - name: The specs in the book hold
+        run: tests/book_test.sh
