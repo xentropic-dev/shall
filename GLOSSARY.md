@@ -20,7 +20,7 @@ _Avoid_: numeric, value
 
 **Integer**:
 A **Number** with no fractional part, of any size, negative or not, always held exactly. Dividing one Integer by another gives an Integer when it divides exactly and a **Real** when it does not.
-_Avoid_: int, whole number, bigint, big
+_Avoid_: int, whole number, bigint
 
 **Natural**:
 An **Integer** that is zero or more, of any size.

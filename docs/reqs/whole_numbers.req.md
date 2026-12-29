@@ -953,15 +953,10 @@ The rules:
   Real, which is not used as an Integer.
 - `text` takes an Integer. `len` does not.
 - A term may be an Integer with a range. The two ends are written
-  Integers, of any length. The values of such a term are still Integers.
+  Integers, of any length. The values of such a term are Integers.
 - A written Integer may stand in a pattern.
 - The names integer and `i64` are types, and nothing else can be called
-  by them. The older names for an Integer are not types, and a spec that
-  uses one is refused.
-- The older functions `to_big(i)`, `big_of(t)`, `to_int(n)`,
-  `fits_int(n)` and `to_text(n)` are not built in. Using one is refused
-  like any unknown name, and a spec may define its own by any of those
-  names.
+  by them.
 
 ```spec
 term Trial:
@@ -996,10 +991,6 @@ term Trial:
   | InCase
   | NamedInPattern
   | WrittenInPattern
-  | OwnToBig
-  | OwnBigOf
-  | OwnToInt
-  | OwnFitsInt
   | IntegerAsSized
   | SumWithSizedAsSized
   | MinWithSizedAsSized
@@ -1012,13 +1003,6 @@ term Trial:
   | LengthOfInteger
   | RangeOfReals
   | PercentSign
-  | OldBig
-  | OldInt
-  | OldToBig
-  | OldBigOf
-  | OldToInt
-  | OldFitsInt
-  | OldToText
   | IntegerTaken
   | SizedTaken
 
@@ -1055,10 +1039,6 @@ requirement big_trial(trial: Trial) -> text
       | InCase                -> "term Pair: Both(a: integer, b: integer)\ndefine h(p: Pair) -> integer = p.a * p.b\n"
       | NamedInPattern        -> "term Box: Holds(integer)\ndefine h(b: Box) -> integer = match b | Holds(n) -> n\n"
       | WrittenInPattern      -> "term Box: Holds(integer)\ndefine h(b: Box) -> integer = match b | Holds(0) -> 1 | else -> 2\n"
-      | OwnToBig              -> "define to_big(i: i64) -> i64 = i\n"
-      | OwnBigOf              -> "define big_of(t: text) -> integer = len(t)\n"
-      | OwnToInt              -> "define to_int(i: i64) -> i64 = i\n"
-      | OwnFitsInt            -> "define fits_int(i: i64) -> bool = true\n"
       | IntegerAsSized        -> "define h(a: integer) -> i64 = a\n"
       | SumWithSizedAsSized   -> "define h(a: integer, i: i64) -> i64 = a + i\n"
       | MinWithSizedAsSized   -> "define h(a: integer, i: i64) -> i64 = min(a, i)\n"
@@ -1071,13 +1051,6 @@ requirement big_trial(trial: Trial) -> text
       | LengthOfInteger       -> "define h(a: integer) -> integer = len(a)\n"
       | RangeOfReals          -> "term Count: integer, 0.0..9.0\ndefine h(c: Count) -> integer = c\n"
       | PercentSign           -> "define h(a: integer, b: integer) -> integer = a % b\n"
-      | OldBig                -> "define h(a: big) -> big = a\n"
-      | OldInt                -> "define h(i: int) -> int = i\n"
-      | OldToBig              -> "define h(i: i64) -> integer = to_big(i)\n"
-      | OldBigOf              -> "define h(t: text) -> integer = big_of(t)\n"
-      | OldToInt              -> "define h(a: integer) -> i64 = to_int(a)\n"
-      | OldFitsInt            -> "define h(a: integer) -> bool = fits_int(a)\n"
-      | OldToText             -> "define h(a: integer) -> text = to_text(a)\n"
       | IntegerTaken          -> "define integer(t: text) -> text = t\n"
       | SizedTaken            -> "define i64(a: integer) -> integer = a\n"
 
@@ -1088,7 +1061,6 @@ requirement big_accepted(trial: Trial) -> bool
       | SizedAsInteger | SizedProductAsInteger | SizedTermAsInteger | WithSized | WordsWithSized | EqualToSized | MinWithSized -> true
       | FromText | WrittenOut | ToSized | SizedToSized | FitsByComparison | SizedFitsByComparison | ToSingle | TrueQuotient -> true
       | PlainTerm | RangedTerm | LongRange | InRequirement | InList | InCase | NamedInPattern | WrittenInPattern -> true
-      | OwnToBig | OwnBigOf | OwnToInt | OwnFitsInt -> true
       | else -> false
 ```
 
@@ -1111,8 +1083,6 @@ requirement big_accepted(trial: Trial) -> bool
 | LongRange | true |
 | InRequirement | true |
 | WrittenInPattern | true |
-| OwnToBig | true |
-| OwnFitsInt | true |
 | IntegerAsSized | false |
 | SumWithSizedAsSized | false |
 | TimesSingleAsInteger | false |
@@ -1122,9 +1092,6 @@ requirement big_accepted(trial: Trial) -> bool
 | LengthOfInteger | false |
 | RangeOfReals | false |
 | PercentSign | false |
-| OldBig | false |
-| OldToBig | false |
-| OldToInt | false |
 | IntegerTaken | false |
 | SizedTaken | false |
 

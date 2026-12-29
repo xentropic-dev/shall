@@ -59,7 +59,7 @@ A dot and `with` work only on a value of a term with exactly one case,
 since only then is the field sure to be there. A term with several cases
 may name its values for the reader, and `match` takes them apart.
 
-Field names are for reading and copying only. A value is still built by
+Field names are for reading and copying only. A value is built by
 position, `Reading([], 1, false)`, and patterns take it apart by
 position. Two terms may use the same field name, and a field may have
 the name of a parameter. As where a case is built, a copy is not checked

@@ -76,7 +76,7 @@ fn resolve_type(terms: &[Type], name: &str, line: usize) -> Result<Type, Diag> {
         return Ok(Type::plain(base));
     }
     let hint = match name {
-        "int" | "big" | "bigint" => "; an Integer of any size is `integer`, and one of 64 bits is `i64`",
+        "int" | "bigint" => "; an Integer of any size is `integer`, and one of 64 bits is `i64`",
         "float" | "double" => "; a Real is `real`, and one of a stated precision is `f32` or `f64`",
         _ => "",
     };
@@ -1559,14 +1559,14 @@ mod tests {
     // ---- the number model
 
     #[test]
-    fn the_fourteen_names_are_the_types_and_the_older_ones_are_not() {
+    fn the_fourteen_names_are_the_types() {
         accepted("define h(a: number, b: integer, c: natural, d: real) -> number = a + b + c + d");
         accepted("define h(a: i8, b: i16, c: i32, d: i64) -> i64 = a + b + c + d");
         accepted("define h(a: u8, b: u16, c: u32, d: u64) -> u64 = a + b + c + d");
         accepted("define h(a: f32, b: f64) -> f64 = a * b");
-        for old in ["int", "big", "bigint"] {
-            refused(&format!("define h(a: {old}) -> {old} = a"), "`integer`");
-            refused(&format!("term Count: {old}, 0..9"), "must be a number");
+        for other in ["int", "bigint"] {
+            refused(&format!("define h(a: {other}) -> {other} = a"), "`integer`");
+            refused(&format!("term Count: {other}, 0..9"), "must be a number");
         }
         refused("define h(a: float) -> real = a", "`real`");
         refused("define h(a: double) -> real = a", "`f64`");
@@ -1959,17 +1959,10 @@ mod tests {
         accepted("define h(a: integer) -> u8 = u8(a mod 256)");
         // Other words that look like types are only names.
         accepted("define h(int: integer, big: integer, float: real) -> real = int + big + float");
-        accepted("term big: integer, 0..9\ndefine h(a: big) -> integer = a");
     }
 
     #[test]
-    fn the_older_names_are_free_and_the_new_ones_are_taken() {
-        for old in ["to_text", "to_f32", "f32_of", "fits_f32", "to_f64", "to_big", "big_of", "to_int", "fits_int", "bits_of"] {
-            refused(&format!("define h(n: integer) -> integer = {old}(n)"), &format!("`{old}` is not a requirement or a built-in function"));
-            accepted(&format!("define {old}(n: integer) -> integer = n + 1\ndefine h(n: integer) -> integer = {old}(n)"));
-        }
-        accepted("define to_text(n: integer) -> text = text(n)");
-        accepted("define fits_int(n: integer) -> bool = -9223372036854775808 <= n and n <= 9223372036854775807");
+    fn the_names_of_built_in_functions_are_taken() {
         for taken in BUILTINS {
             refused(&format!("define {taken}(n: integer) -> integer = n"), "is a built-in function and cannot be redefined");
             refused(&format!("requirement {taken}(n: integer) -> integer = n"), "is a built-in function and cannot be redefined");

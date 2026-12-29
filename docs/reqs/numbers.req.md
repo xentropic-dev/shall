@@ -1500,9 +1500,7 @@ is given those lines as a whole spec and asked only whether it is one.
 
 The rules, beyond those above:
 
-- The fourteen names are the types for a number. The three older names
-  for an Integer are no longer types, and a spec that uses one is
-  refused.
+- The fourteen names are the types for a number.
 - A term may be any of the fourteen, with or without a range. The two
   ends of a range are written numbers, and each must be one the type
   could take on: an Integer inside the type for a type for an Integer,
@@ -1511,7 +1509,7 @@ The rules, beyond those above:
 - A number of any length may be written.
 - The four words for division that rounds are reserved, and so are the
   names of the fourteen types. None can be the name of anything. `%` is
-  no longer an operator.
+  not an operator.
 - The fourth rounding word is a built-in function beside `floor`, `ceil`
   and `trunc`, and no definition may take its name.
 - A written Integer may stand in a pattern where the value is of a type
@@ -1558,9 +1556,6 @@ term Trial:
   | EqualNumber
   | IntegerInPattern
   | LongInPattern
-  | OldInt
-  | OldBig
-  | OldBigint
   | NarrowUnwritten
   | IntegerAsSized
   | NumberAsSized
@@ -1633,9 +1628,6 @@ requirement number_trial(trial: Trial) -> text
       | EqualNumber                -> "define h(a: number) -> bool = a == 3\n"
       | IntegerInPattern           -> "term Box: Holds(integer)\ndefine h(b: Box) -> integer = match b | Holds(0) -> 1 | else -> 2\n"
       | LongInPattern              -> "term Box: Holds(integer)\ndefine h(b: Box) -> integer = match b | Holds(99999999999999999999) -> 1 | else -> 2\n"
-      | OldInt                     -> "define h(a: int) -> int = a\n"
-      | OldBig                     -> "define h(a: big) -> big = a\n"
-      | OldBigint                  -> "define h(a: bigint) -> bigint = a\n"
       | NarrowUnwritten            -> "define h(a: i64) -> i32 = a\n"
       | IntegerAsSized             -> "define h(a: integer) -> i64 = a\n"
       | NumberAsSized              -> "define h(a: number) -> u8 = a\n"
@@ -1702,9 +1694,6 @@ requirement number_accepted(trial: Trial) -> bool
 | QuotientAsPosition | true |
 | EqualSizedReals | true |
 | EqualNumber | true |
-| OldInt | false |
-| OldBig | false |
-| OldBigint | false |
 | NarrowUnwritten | false |
 | IntegerAsSized | false |
 | RealAsDouble | false |
@@ -1766,7 +1755,7 @@ none of it is asked here: see below.
   tries; that an Integer without a range is offered a number past the
   ends of 64 bits; and that a value made to break a type breaks it.
 - A Real too large for 64 bits to hold. It is a fault, as it is for an
-  `f64` today, and nothing in these trees reaches it. Nor do they reach
+  `f64`, and nothing in these trees reaches it. Nor do they reach
   a quotient too small to hold, which is rounded like any other.
 - A written Real too large for 64 bits. The checker refuses it.
 - Bodies more than two steps deep.

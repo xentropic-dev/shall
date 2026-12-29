@@ -18,8 +18,8 @@ size and precision as the requirement needs.
 
 ## The types
 
-`int` and `bigint` are not types. A 64-bit Integer is an `i64`. An
-Integer of any size is simply an `integer`.
+A 64-bit Integer is an `i64`. An Integer of any size is simply an
+`integer`.
 
 There is no complex number and no exact fraction. Each has a place in
 the tree, beside `real` and between `integer` and `real`, if a

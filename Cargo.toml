@@ -10,9 +10,8 @@ repository = "https://github.com/xentropic-dev/shall"
 description = "Executable requirements in Markdown, checked against implementations in any language"
 
 [features]
-# Lets a requirement's body be written in Python. This is for checking Shall
-# against its own requirements in docs/reqs while the language cannot yet
-# describe all of itself. It is not part of released builds.
+# Lets a requirement's body be written in Python. It is not part of released
+# builds.
 bootstrap = []
 
 [dependencies]

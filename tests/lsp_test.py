@@ -240,8 +240,6 @@ labels = {i["label"] for i in ask("textDocument/completion",
 check("completion offers the number types, the words and the conversions",
       {"number", "integer", "natural", "real", "i8", "u64", "f32", "f64", "div", "mod", "quot", "rem", "within",
        "round", "text", "bits", "f32_from_bits", "f64_from_bits", "Dozen"} <= labels, labels)
-check("completion no longer offers the old names",
-      not ({"int", "big", "to_big", "big_of", "to_int", "fits_int", "to_f64", "to_f32", "to_text", "bits_of"} & labels), labels)
 diags = change(numbers_spec.replace("= n div among", "= n / among"))
 check("a quotient that is not whole is not an Integer",
       len(diags) >= 1 and all("is a Real, where an Integer is needed" in d["message"] for d in diags), diags)

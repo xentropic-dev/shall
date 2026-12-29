@@ -1,10 +1,9 @@
 # Division gives the true quotient, and an exact one is an integer
 
-`/` on two integers used to round toward zero, as in C. We decided that `/`
-always gives the true quotient: an integer when it divides exactly, a real
+We decided that `/` always gives the true quotient: an integer when it divides exactly, a real
 when it does not. So `6 / 2` is 3, `7 / 2` is 3.5, and `n / 2` may be used
 as a position in a list when `n` is even. Division that rounds is written
-`floor(a / b)`, or `div` and `mod`, which round down; `quot` and `rem` round
+`div` and `mod`, which round down; `quot` and `rem` round
 toward zero for a requirement that follows C, Rust or Go.
 
 We looked at how published pseudocode does it before deciding. A quotient

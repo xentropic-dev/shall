@@ -37,7 +37,7 @@ and is not quietly taken for a name that fits everything.
 An underscore is not a name. It may be written any number of times in a
 pattern, and nowhere else: not as a value, not as the name a `let`
 gives, and not as a parameter. A name that only starts with an
-underscore is still a name.
+underscore is a name.
 
 ## A match as a tree
 
@@ -181,8 +181,8 @@ know which of them fitted.
 **No pattern comes after a plain one for the same case.** A pattern is
 plain when it looks inside nothing: the case alone, with a name or an
 underscore for each value. A plain pattern fits every value of its case,
-so a later pattern for that case could never be reached. This is the old
-rule that a case may not have two branches. Nothing subtler is looked
+so a later pattern for that case could never be reached. So a case
+has at most one plain branch. Nothing subtler is looked
 for: the same literal twice is accepted, and so is an `else` that can
 never be reached.
 
@@ -369,7 +369,7 @@ requirement match_outcome(branches: Branches, last: Last, n: Size, s: ShapeValue
 
 ```spec
 -- match s | Dot -> Box(0) | Box(k) -> Box(k) | Pair(l, r) -> r
--- The old kind of match: one plain branch for each case.
+-- The simplest match: one plain branch for each case.
 example match_outcome([One(TopDot, Fixed(0)), One(TopBox(NameK), BoxK), One(TopPair(NameL, NameR), GiveR)], NoElse, 3, VDot) = Gives(VBox(0))
 example match_outcome([One(TopDot, Fixed(0)), One(TopBox(NameK), BoxK), One(TopPair(NameL, NameR), GiveR)], NoElse, 3, VBox(2)) = Gives(VBox(2))
 example match_outcome([One(TopDot, Fixed(0)), One(TopBox(NameK), BoxK), One(TopPair(NameL, NameR), GiveR)], NoElse, 3, VPair(VDot, VBox(1))) = Gives(VBox(1))
@@ -767,15 +767,15 @@ example pattern_accepted(ElseNotLast) = false
 
 ## Open questions
 
-- [x] How is a case told from a name inside a pattern? By its capital letter. A word with one must be a case, so a mistyped case is refused and never quietly becomes a name that fits everything. This means a name given by a pattern can no longer start with a capital.
+- [x] How is a case told from a name inside a pattern? By its capital letter. A word with one must be a case, so a mistyped case is refused and never quietly becomes a name that fits everything. So a name given by a pattern cannot start with a capital.
 - [x] May a branch start with an underscore or a name? No. That is what `else` is for, and there stays one way to write it.
-- [x] May a match take apart an Integer, a text or a bool, with literals for branches? No. Its value is still of a term with cases; literals go inside a case.
+- [x] May a match take apart an Integer, a text or a bool, with literals for branches? No. Its value is of a term with cases; literals go inside a case.
 - [x] Which literals may a pattern hold? Ints, texts, true and false. Not f32s, since two f32s are seldom meant to be exactly equal, and not lists.
 - [x] May patterns that share a branch name values? No, none of them, not even the same names in each.
 - [x] May a name be given twice in one pattern, to ask that two values be equal? No. It is refused.
 - [x] When does a match cover every case? When it ends with `else`, or each case has a plain pattern: one that looks inside nothing. Patterns that look inside never count, even when between them they leave nothing out.
-- [x] Is a branch that can never be reached refused? Only in the one plain way: a pattern after a plain pattern for the same case. That keeps the old rule against two branches for a case. Subtler ones, and an `else` nothing reaches, are accepted.
-- [x] Is an underscore still a name? No, nowhere. A longer name may start with one.
+- [x] Is a branch that can never be reached refused? Only in the one plain way: a pattern after a plain pattern for the same case. So a case has at most one plain branch. Subtler ones, and an `else` nothing reaches, are accepted.
+- [x] Is an underscore a name? No, nowhere. A longer name may start with one.
 - [x] What may the pattern of a `let` be? A case, with everything that a pattern in a `match` may hold inside.
 - [x] Must a `let` that takes a case apart have an `else`? Yes, unless the pattern cannot fail: it is plain and its term has that one case.
 - [x] Is an `else` on a `let` whose pattern cannot fail refused? No. It is accepted and never taken.

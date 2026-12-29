@@ -406,5 +406,5 @@ Also not checked:
 - [x] May a requirement have a condition? No, it is refused. A requirement's limits are its terms, which implementations refuse by too.
 - [x] May a condition call the definition it belongs to? Yes. Like any call that never ends, one that goes round for ever is a fault.
 - [x] May there be two conditions? No. One, joined with `and`.
-- [x] Is where a reserved word now? Yes.
+- [x] Is where a reserved word? Yes.
 - [x] Does hold report a definition whose condition nothing it tried could meet? Yes, as a problem.

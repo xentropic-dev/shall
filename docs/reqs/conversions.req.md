@@ -15,27 +15,11 @@ f32_from_bits(n)     the f32 whose 32 bits are an Integer
 f64_from_bits(n)     the f64 whose 64 bits are an Integer
 ```
 
-These take the place of the older functions, which are gone:
-
-| Before | Now |
-|---|---|
-| `to_text(n)` | The type's name for text, over the number. |
-| `big_of(t)` | The type's name for an Integer, over the text. A minus sign in front is now read. |
-| `to_big(i)` | Nothing. A sized type for an Integer is used as an Integer by itself. |
-| `to_int(n)` | The name of the 64-bit type with a sign, over the number. |
-| `fits_int(n)` | A comparison with the two ends of that type. |
-| `to_f64(x)` | The name of the 64-bit type for a Real, over the number. From 32 bits it is not needed. |
-| `to_f32(d)` | The name of the 32-bit type for a Real, over the number. |
-| `f32_of(t)` | The same name, over the text. |
-| `fits_f32(d)` | A comparison: the size of the number is below 340282356779733661637539395458142568448. |
-| `bits_of(x)` | The shorter word, which takes 64 bits as well as 32. |
-
-`f32_from_bits` keeps its name, and there is one for 64 bits beside it.
-
 No function asks whether a number fits a sized type, because a
-comparison can. The number above is two to the power 128 less two to the
-power 103. It is halfway from the largest number of 32 bits to the one
-that would follow it, and a Real is equal to it. A number has a nearest
+comparison can. A number fits 32 bits of precision when its size is below
+340282356779733661637539395458142568448, which is two to the power 128
+less two to the power 103. It is halfway from the largest number of 32
+bits to the one that would follow it, and a Real is equal to it. A number has a nearest
 number of 32 bits exactly when its size is below that, and comparing an
 Integer or a Real with it is exact.
 
@@ -79,7 +63,7 @@ term DoubleExpr:
 number to the name of the other precision.
 
 A `Sample` is a Real written out, or a short sum, whose text is asked
-for. There are a fixed few, because today's Shall has no way to work out
+for. There are a fixed few, because Shall has no way to work out
 the fewest digits of a Real in general.
 
 ```spec
@@ -658,9 +642,7 @@ The rules:
   is given one.
 - The two functions from bits take one Integer, of any type for one. A
   Number is checked by its value.
-- The older names are no longer built in. Using one is refused like any
-  unknown name, and a spec may define its own.
-- The new names are taken. A spec may not define its own.
+- The names are taken. A spec may not define its own.
 
 ```spec
 term Trial:
@@ -686,7 +668,6 @@ term Trial:
   | NextAbove
   | FitsByComparison
   | FitsIntegerByComparison
-  | OwnToText
   | TextOfText
   | TextOfBool
   | TextOfList
@@ -704,16 +685,6 @@ term Trial:
   | SingleFromRealBits
   | SingleFromSingle
   | DoubleFromTextBits
-  | OldToText
-  | OldToBig
-  | OldBigOf
-  | OldToInt
-  | OldFitsInt
-  | OldToF64
-  | OldToF32
-  | OldF32Of
-  | OldFitsF32
-  | OldBitsOf
   | TextTaken
   | BitsTaken
   | FromBitsTaken
@@ -742,7 +713,6 @@ requirement conversion_trial(trial: Trial) -> text
       | NextAbove                -> "define h(x: f32) -> f32 = f32_from_bits(bits(x) + 1)\n"
       | FitsByComparison         -> "define h(x: real) -> bool = abs(x) < 340282356779733661637539395458142568448\n"
       | FitsIntegerByComparison  -> "define h(n: integer) -> bool = -9223372036854775808 <= n and n <= 9223372036854775807\n"
-      | OwnToText                -> "define to_text(n: integer) -> text = text(n)\n"
       | TextOfText               -> "define h(t: text) -> text = text(t)\n"
       | TextOfBool               -> "define h(c: bool) -> text = text(c)\n"
       | TextOfList               -> "define h(l: list of integer) -> text = text(l)\n"
@@ -760,16 +730,6 @@ requirement conversion_trial(trial: Trial) -> text
       | SingleFromRealBits       -> "define h(x: real) -> f32 = f32_from_bits(x)\n"
       | SingleFromSingle         -> "define h(x: f32) -> f32 = f32_from_bits(x)\n"
       | DoubleFromTextBits       -> "define h(t: text) -> f64 = f64_from_bits(t)\n"
-      | OldToText                -> "define h(n: integer) -> text = to_text(n)\n"
-      | OldToBig                 -> "define h(n: i64) -> integer = to_big(n)\n"
-      | OldBigOf                 -> "define h(t: text) -> integer = big_of(t)\n"
-      | OldToInt                 -> "define h(n: integer) -> i64 = to_int(n)\n"
-      | OldFitsInt               -> "define h(n: integer) -> bool = fits_int(n)\n"
-      | OldToF64                 -> "define h(x: f32) -> f64 = to_f64(x)\n"
-      | OldToF32                 -> "define h(x: f64) -> f32 = to_f32(x)\n"
-      | OldF32Of                 -> "define h(t: text) -> f32 = f32_of(t)\n"
-      | OldFitsF32               -> "define h(x: f64) -> bool = fits_f32(x)\n"
-      | OldBitsOf                -> "define h(x: f32) -> integer = bits_of(x)\n"
       | TextTaken                -> "define text(n: integer) -> integer = n\n"
       | BitsTaken                -> "define bits(x: f32) -> integer = 0\n"
       | FromBitsTaken            -> "define f64_from_bits(n: integer) -> integer = n\n"
@@ -781,7 +741,7 @@ requirement conversion_accepted(trial: Trial) -> bool
       | SizedFromIntegerFromText -> true
       | BitsOfSingle | BitsOfDouble | BitsAsNatural | BitsOfWrittenSingle -> true
       | SingleFromBits | DoubleFromBits | FromSizedBits | FromWrittenBits | FromNumberBits -> true
-      | NextAbove | FitsByComparison | FitsIntegerByComparison | OwnToText -> true
+      | NextAbove | FitsByComparison | FitsIntegerByComparison -> true
       | else -> false
 ```
 
@@ -800,7 +760,6 @@ requirement conversion_accepted(trial: Trial) -> bool
 | FromNumberBits | true |
 | NextAbove | true |
 | FitsByComparison | true |
-| OwnToText | true |
 | TextOfText | false |
 | IntegerFromNumber | false |
 | RealFromInteger | false |
@@ -810,16 +769,6 @@ requirement conversion_accepted(trial: Trial) -> bool
 | BitsOfInteger | false |
 | BitsOfWrittenReal | false |
 | SingleFromSingle | false |
-| OldToText | false |
-| OldToBig | false |
-| OldBigOf | false |
-| OldToInt | false |
-| OldFitsInt | false |
-| OldToF64 | false |
-| OldToF32 | false |
-| OldF32Of | false |
-| OldFitsF32 | false |
-| OldBitsOf | false |
 | TextTaken | false |
 | BitsTaken | false |
 
@@ -847,5 +796,4 @@ requirement conversion_accepted(trial: Trial) -> bool
 - [x] Is a text read straight into a sized type for a Real? Yes, in one step, because reading a Real and narrowing it rounds twice. It is not read straight into a sized type for an Integer, where two steps lose nothing.
 - [x] Has a plain Real bits? No. Its precision is not stated, so the checker refuses, and the name of a sized type says which bits are meant.
 - [x] Are the bits of 64 an Integer? Yes, from 0 to 18446744073709551615, never below zero.
-- [x] Which of the older names remain? Only the one that makes a number of 32 bits from its bits. The table at the top says what takes the place of each of the others.
-- [x] Is there still a way to ask whether a number fits? A comparison. For 32 bits of precision it is with the halfway point past the largest such number, which is a Real, so the comparison is exact.
+- [x] Is there a way to ask whether a number fits? A comparison. For 32 bits of precision it is with the halfway point past the largest such number, which is a Real, so the comparison is exact.

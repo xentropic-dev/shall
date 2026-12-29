@@ -1455,7 +1455,7 @@ mod tests {
     }
 
     /// Prose may mention the types for a number and the functions that go
-    /// with them. The older names are names like any other.
+    /// with them. Any other name in backticks must be one the spec defines.
     #[test]
     fn prose_may_mention_the_types_for_a_number_and_their_functions() {
         let text = "A `number`, an `integer`, a `natural` and a `real`; an `i8`, a `u64`, an `f32` and an `f64`.\n\
@@ -1463,12 +1463,10 @@ mod tests {
                     ```spec\ndefine f(n: integer) -> integer = n\n```\n";
         let analysis = analyze(text);
         assert!(analysis.diags.is_empty(), "{}", analysis.diags[0].msg);
-        for old in ["big", "int", "to_big", "big_of", "to_int", "fits_int", "to_f64", "to_text", "bits_of"] {
-            let stale = analyze(&text.replace("`round`", &format!("`{old}`")));
-            assert!(stale.diags.first().is_some_and(|d| d.msg.contains(&format!("mentions `{old}`"))), "{old}");
-        }
-        let defined = analyze(&text.replace("`round`", "`to_text`").replace("define f(", "define to_text("));
-        assert!(defined.diags.is_empty(), "a spec may define its own `to_text`");
+        let unknown = analyze(&text.replace("`round`", "`halve`"));
+        assert!(unknown.diags.first().is_some_and(|d| d.msg.contains("mentions `halve`")));
+        let defined = analyze(&text.replace("`round`", "`halve`").replace("define f(", "define halve("));
+        assert!(defined.diags.is_empty(), "a spec may mention what it defines");
     }
 
     /// An Integer typed on the command line is a number, or digits in

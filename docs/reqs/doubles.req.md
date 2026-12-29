@@ -1141,9 +1141,7 @@ The rules are those of the numbers file, said here for an f64:
   with a point or without.
 - A written number may not stand in a pattern where the value is an
   f64, with a point or without.
-- The older function that made an f64 is no longer built in. Using its
-  name is refused like any unknown name, and a spec may define its own.
-  The name of the type is taken: no definition may be called f64.
+- The name of the type is taken: no definition may be called f64.
 
 ```spec
 term Trial:
@@ -1188,7 +1186,6 @@ term Trial:
   | EqualToSingle
   | EqualToInteger
   | MinOfDoubleAndSingle
-  | OwnOldName
   | BesideIntegerAsDouble
   | BesideSizedAsDouble
   | BesideLongWritten
@@ -1208,7 +1205,6 @@ term Trial:
   | MakeFromTwo
   | RealInPattern
   | IntegerInPattern
-  | OldName
   | TypeTaken
 
 requirement double_trial(trial: Trial) -> text
@@ -1254,7 +1250,6 @@ requirement double_trial(trial: Trial) -> text
       | EqualToSingle          -> "define h(a: f64, x: f32) -> bool = a == x\n"
       | EqualToInteger         -> "define h(a: f64, n: integer) -> bool = a == n\n"
       | MinOfDoubleAndSingle   -> "define h(a: f64, x: f32) -> f64 = min(a, x)\n"
-      | OwnOldName             -> "define to_f64(i: i64) -> f64 = f64(i)\ndefine h(i: i64) -> f64 = to_f64(i)\n"
       | BesideIntegerAsDouble  -> "define h(a: f64, n: integer) -> f64 = a + n\n"
       | BesideSizedAsDouble    -> "define h(a: f64, i: i64) -> f64 = a + i\n"
       | BesideLongWritten      -> "define h(a: f64) -> f64 = a + 9007199254740993\n"
@@ -1274,7 +1269,6 @@ requirement double_trial(trial: Trial) -> text
       | MakeFromTwo            -> "define h(i: i64) -> f64 = f64(i, i)\n"
       | RealInPattern          -> "term Box: Holds(f64)\ndefine h(b: Box) -> integer = match b | Holds(1.5) -> 1 | else -> 2\n"
       | IntegerInPattern       -> "term Box: Holds(f64)\ndefine h(b: Box) -> integer = match b | Holds(1) -> 1 | else -> 2\n"
-      | OldName                -> "define h(i: i64) -> f64 = to_f64(i)\n"
       | TypeTaken              -> "define f64(i: i64) -> i64 = i\n"
 
 requirement double_accepted(trial: Trial) -> bool
@@ -1289,7 +1283,7 @@ requirement double_accepted(trial: Trial) -> bool
       | SingleAsDouble | DoubleAsReal | BesideWritten | BesideWrittenInteger -> true
       | BesideSingle | BesideInteger | BesideSized | ComparedWithSingle -> true
       | ComparedWithWritten | ComparedWithInteger | EqualToSingle | EqualToInteger -> true
-      | MinOfDoubleAndSingle | OwnOldName -> true
+      | MinOfDoubleAndSingle -> true
       | else -> false
 ```
 
@@ -1320,7 +1314,6 @@ requirement double_accepted(trial: Trial) -> bool
 | ComparedWithWritten | true |
 | EqualToSingle | true |
 | EqualToInteger | true |
-| OwnOldName | true |
 | BesideIntegerAsDouble | false |
 | BesideSizedAsDouble | false |
 | BesideLongWritten | false |
@@ -1337,7 +1330,6 @@ requirement double_accepted(trial: Trial) -> bool
 | MakeFromBool | false |
 | RealInPattern | false |
 | IntegerInPattern | false |
-| OldName | false |
 | TypeTaken | false |
 
 ## Terms, and what implementations are sent

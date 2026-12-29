@@ -47,19 +47,6 @@ and `whole_numbers.req.md`, work arithmetic out digit by digit and bit by
 bit from little more than adding and comparing small numbers, and the files
 above them say which arithmetic is done and when it is an error.
 
-## Requirements once written in Python
-
-Some of them were first written in Python:
-
-```shall
-requirement tokens(source: Source) -> Lexed in python
-```
-
-The body was the Python function of that name in a `python` block of the
-same file. No file uses this any more. It was never a feature of the
-language: only a build made with `cargo build --features bootstrap` accepts
-it, and released builds do not.
-
 ## This site
 
 Most pages of this site that show the language are specs too: their

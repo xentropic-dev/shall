@@ -17,8 +17,7 @@ Reply with the same `id` and one of:
 Text and bools are plain JSON, and a list is a JSON array. A case
 is an object with one key, its name, holding its values as an array:
 `Add(1, 2)` is `{"Add": [1, 2]}` and a case with no values is
-`{"Unclosed": []}`. Named fields change nothing here: the values still
-go by position.
+`{"Unclosed": []}`. The values go by position, whether or not the case names them.
 
 ## Numbers
 

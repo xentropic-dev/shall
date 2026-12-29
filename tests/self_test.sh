@@ -1,7 +1,5 @@
 #!/bin/sh
-# Checks Shall against its own requirements in docs/reqs. All of them are
-# written in Shall. The build still has the bootstrap feature, which lets a
-# requirement be written in Python, though none is.
+# Checks Shall against its own requirements in docs/reqs.
 set -e
 cd "$(dirname "$0")/.."
 

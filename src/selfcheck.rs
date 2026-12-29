@@ -1194,7 +1194,7 @@ fn bits_outcome(body: &Json, n: &Json, x: &Json) -> Maybe<Json> {
     })
 }
 
-const BITS_TRIALS: [(&str, &str); 45] = [
+const BITS_TRIALS: [(&str, &str); 43] = [
     ("FromBits", "define h(n: integer) -> f32 = f32_from_bits(n)\n"),
     ("ToBits", "define h(x: f32) -> integer = bits(x)\n"),
     ("ThereAndBack", "define h(x: f32) -> f32 = f32_from_bits(bits(x))\n"),
@@ -1215,7 +1215,6 @@ const BITS_TRIALS: [(&str, &str); 45] = [
     ("OfBoth", "define h(x: f32, d: f64) -> integer = bits(x + d)\n"),
     ("BitsAsNatural", "define h(x: f32) -> natural = bits(x)\n"),
     ("BitsWrittenAsSized", "define h(x: f32) -> u32 = u32(bits(x))\n"),
-    ("OwnBitsOf", "define bits_of(x: f32) -> integer = bits(x)\n"),
     ("FromSingle", "define h(x: f32) -> f32 = f32_from_bits(x)\n"),
     ("FromDouble", "define h(d: f64) -> f32 = f32_from_bits(d)\n"),
     ("FromReal", "define h(x: real) -> f32 = f32_from_bits(x)\n"),
@@ -1237,7 +1236,6 @@ const BITS_TRIALS: [(&str, &str); 45] = [
     ("BitsAsSingle", "define h(x: f32) -> f32 = bits(x)\n"),
     ("BitsAsSized", "define h(x: f32) -> u32 = bits(x)\n"),
     ("SingleAsBits", "define h(n: integer) -> integer = f32_from_bits(n)\n"),
-    ("OldName", "define h(x: f32) -> integer = bits_of(x)\n"),
     ("FromTaken", "define f32_from_bits(n: integer) -> integer = n\n"),
     ("BitsTaken", "define bits(x: f32) -> integer = 0\n"),
 ];
@@ -1359,7 +1357,7 @@ fn whole_outcome(body: &Json, x: &Json, y: &Json, i: &Json) -> Maybe<Json> {
     })
 }
 
-const WHOLE_TRIALS: [(&str, &str); 56] = [
+const WHOLE_TRIALS: [(&str, &str); 45] = [
     ("Arithmetic", "define h(a: integer, b: integer) -> integer = a + b - a * b quot a rem b\n"),
     ("Compared", "define h(a: integer, b: integer) -> bool = a < b or a <= b or a > b or a >= b or a == b or a != b\n"),
     ("MinusInFront", "define h(a: integer) -> integer = -a\n"),
@@ -1391,10 +1389,6 @@ const WHOLE_TRIALS: [(&str, &str); 56] = [
     ("InCase", "term Pair: Both(a: integer, b: integer)\ndefine h(p: Pair) -> integer = p.a * p.b\n"),
     ("NamedInPattern", "term Box: Holds(integer)\ndefine h(b: Box) -> integer = match b | Holds(n) -> n\n"),
     ("WrittenInPattern", "term Box: Holds(integer)\ndefine h(b: Box) -> integer = match b | Holds(0) -> 1 | else -> 2\n"),
-    ("OwnToBig", "define to_big(i: i64) -> i64 = i\n"),
-    ("OwnBigOf", "define big_of(t: text) -> integer = len(t)\n"),
-    ("OwnToInt", "define to_int(i: i64) -> i64 = i\n"),
-    ("OwnFitsInt", "define fits_int(i: i64) -> bool = true\n"),
     ("IntegerAsSized", "define h(a: integer) -> i64 = a\n"),
     ("SumWithSizedAsSized", "define h(a: integer, i: i64) -> i64 = a + i\n"),
     ("MinWithSizedAsSized", "define h(a: integer, i: i64) -> i64 = min(a, i)\n"),
@@ -1407,13 +1401,6 @@ const WHOLE_TRIALS: [(&str, &str); 56] = [
     ("LengthOfInteger", "define h(a: integer) -> integer = len(a)\n"),
     ("RangeOfReals", "term Count: integer, 0.0..9.0\ndefine h(c: Count) -> integer = c\n"),
     ("PercentSign", "define h(a: integer, b: integer) -> integer = a % b\n"),
-    ("OldBig", "define h(a: big) -> big = a\n"),
-    ("OldInt", "define h(i: int) -> int = i\n"),
-    ("OldToBig", "define h(i: i64) -> integer = to_big(i)\n"),
-    ("OldBigOf", "define h(t: text) -> integer = big_of(t)\n"),
-    ("OldToInt", "define h(a: integer) -> i64 = to_int(a)\n"),
-    ("OldFitsInt", "define h(a: integer) -> bool = fits_int(a)\n"),
-    ("OldToText", "define h(a: integer) -> text = to_text(a)\n"),
     ("IntegerTaken", "define integer(t: text) -> text = t\n"),
     ("SizedTaken", "define i64(a: integer) -> integer = a\n"),
 ];
@@ -1513,7 +1500,7 @@ fn double_outcome(body: &Json, i: &Json, j: &Json, g: &Json, h: &Json) -> Maybe<
     })
 }
 
-const DOUBLE_TRIALS: [(&str, &str); 63] = [
+const DOUBLE_TRIALS: [(&str, &str); 61] = [
     ("Arithmetic", "define h(a: f64, b: f64) -> f64 = a + b - a * b / a\n"),
     ("Compared", "define h(a: f64, b: f64) -> bool = a < b or a <= b or a > b or a >= b or a == b or a != b\n"),
     ("MinusInFront", "define h(a: f64) -> f64 = -a\n"),
@@ -1555,7 +1542,6 @@ const DOUBLE_TRIALS: [(&str, &str); 63] = [
     ("EqualToSingle", "define h(a: f64, x: f32) -> bool = a == x\n"),
     ("EqualToInteger", "define h(a: f64, n: integer) -> bool = a == n\n"),
     ("MinOfDoubleAndSingle", "define h(a: f64, x: f32) -> f64 = min(a, x)\n"),
-    ("OwnOldName", "define to_f64(i: i64) -> f64 = f64(i)\ndefine h(i: i64) -> f64 = to_f64(i)\n"),
     ("BesideIntegerAsDouble", "define h(a: f64, n: integer) -> f64 = a + n\n"),
     ("BesideSizedAsDouble", "define h(a: f64, i: i64) -> f64 = a + i\n"),
     ("BesideLongWritten", "define h(a: f64) -> f64 = a + 9007199254740993\n"),
@@ -1575,7 +1561,6 @@ const DOUBLE_TRIALS: [(&str, &str); 63] = [
     ("MakeFromTwo", "define h(i: i64) -> f64 = f64(i, i)\n"),
     ("RealInPattern", "term Box: Holds(f64)\ndefine h(b: Box) -> integer = match b | Holds(1.5) -> 1 | else -> 2\n"),
     ("IntegerInPattern", "term Box: Holds(f64)\ndefine h(b: Box) -> integer = match b | Holds(1) -> 1 | else -> 2\n"),
-    ("OldName", "define h(i: i64) -> f64 = to_f64(i)\n"),
     ("TypeTaken", "define f64(i: i64) -> i64 = i\n"),
 ];
 
@@ -1789,7 +1774,7 @@ fn number_admitted(kind: &Json, offer: &Json) -> Maybe<Json> {
     })
 }
 
-const NUMBER_TRIALS: [(&str, &str); 72] = [
+const NUMBER_TRIALS: [(&str, &str); 69] = [
     ("PlainTypes", "define h(a: number, b: integer, c: natural, d: real) -> number = a + b + c + d\n"),
     ("SignedTypes", "define h(a: i8, b: i16, c: i32, d: i64) -> i64 = a + b + c + d\n"),
     ("UnsignedTypes", "define h(a: u8, b: u16, c: u32, d: u64) -> u64 = a + b + c + d\n"),
@@ -1828,9 +1813,6 @@ const NUMBER_TRIALS: [(&str, &str); 72] = [
     ("EqualNumber", "define h(a: number) -> bool = a == 3\n"),
     ("IntegerInPattern", "term Box: Holds(integer)\ndefine h(b: Box) -> integer = match b | Holds(0) -> 1 | else -> 2\n"),
     ("LongInPattern", "term Box: Holds(integer)\ndefine h(b: Box) -> integer = match b | Holds(99999999999999999999) -> 1 | else -> 2\n"),
-    ("OldInt", "define h(a: int) -> int = a\n"),
-    ("OldBig", "define h(a: big) -> big = a\n"),
-    ("OldBigint", "define h(a: bigint) -> bigint = a\n"),
     ("NarrowUnwritten", "define h(a: i64) -> i32 = a\n"),
     ("IntegerAsSized", "define h(a: integer) -> i64 = a\n"),
     ("NumberAsSized", "define h(a: number) -> u8 = a\n"),
@@ -1973,7 +1955,7 @@ fn conversion_outcome(body: &Json, n: &Json, x: &Json, d: &Json, t: &Json) -> Ma
     Ok(json!({ "Gives": [value] }))
 }
 
-const CONVERSION_TRIALS: [(&str, &str); 53] = [
+const CONVERSION_TRIALS: [(&str, &str); 42] = [
     ("TextOfInteger", "define h(n: integer) -> text = text(n)\n"),
     ("TextOfSized", "define h(n: u8) -> text = text(n)\n"),
     ("TextOfReal", "define h(x: real) -> text = text(x)\n"),
@@ -1996,7 +1978,6 @@ const CONVERSION_TRIALS: [(&str, &str); 53] = [
     ("NextAbove", "define h(x: f32) -> f32 = f32_from_bits(bits(x) + 1)\n"),
     ("FitsByComparison", "define h(x: real) -> bool = abs(x) < 340282356779733661637539395458142568448\n"),
     ("FitsIntegerByComparison", "define h(n: integer) -> bool = -9223372036854775808 <= n and n <= 9223372036854775807\n"),
-    ("OwnToText", "define to_text(n: integer) -> text = text(n)\n"),
     ("TextOfText", "define h(t: text) -> text = text(t)\n"),
     ("TextOfBool", "define h(c: bool) -> text = text(c)\n"),
     ("TextOfList", "define h(l: list of integer) -> text = text(l)\n"),
@@ -2014,16 +1995,6 @@ const CONVERSION_TRIALS: [(&str, &str); 53] = [
     ("SingleFromRealBits", "define h(x: real) -> f32 = f32_from_bits(x)\n"),
     ("SingleFromSingle", "define h(x: f32) -> f32 = f32_from_bits(x)\n"),
     ("DoubleFromTextBits", "define h(t: text) -> f64 = f64_from_bits(t)\n"),
-    ("OldToText", "define h(n: integer) -> text = to_text(n)\n"),
-    ("OldToBig", "define h(n: i64) -> integer = to_big(n)\n"),
-    ("OldBigOf", "define h(t: text) -> integer = big_of(t)\n"),
-    ("OldToInt", "define h(n: integer) -> i64 = to_int(n)\n"),
-    ("OldFitsInt", "define h(n: integer) -> bool = fits_int(n)\n"),
-    ("OldToF64", "define h(x: f32) -> f64 = to_f64(x)\n"),
-    ("OldToF32", "define h(x: f64) -> f32 = to_f32(x)\n"),
-    ("OldF32Of", "define h(t: text) -> f32 = f32_of(t)\n"),
-    ("OldFitsF32", "define h(x: f64) -> bool = fits_f32(x)\n"),
-    ("OldBitsOf", "define h(x: f32) -> integer = bits_of(x)\n"),
     ("TextTaken", "define text(n: integer) -> integer = n\n"),
     ("BitsTaken", "define bits(x: f32) -> integer = 0\n"),
     ("FromBitsTaken", "define f64_from_bits(n: integer) -> integer = n\n"),

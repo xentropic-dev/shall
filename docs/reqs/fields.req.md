@@ -18,9 +18,9 @@ state.line
 state with line = state.line + 1, fence = Closed
 ```
 
-Nothing else changes. A value is still built by position, as
-`Reading([], Closed, 1)`, and a `match` still takes it apart by
-position. Implementations are sent the same values as before.
+Names are for reading and copying only. A value is built by position,
+as `Reading([], Closed, 1)`, and a `match` takes it apart by position.
+Implementations are sent the values by position too.
 
 This file gives a small spec that uses fields and a question to put to
 it, and says what the answer is. Everything from the source text to the
@@ -283,7 +283,7 @@ Reading a field: `p.a`, `p.b`, `s.a`, `s.p.a`, `s.p.b`,
 | Plus(PairA(P), NestA(S)) | 1 | 2 | 3 | 4 | 5 | Gives(6) |
 | PairA(Make(Num(0), PairB(P))) | 1 | 2 | 3 | 4 | 5 | Gives(0) |
 
-Position still works: `(match p | Both(m, n) -> m)`, and
+Position works beside names: `(match p | Both(m, n) -> m)`, and
 `Wrap(p, 0).p.b`.
 
 | body | a | b | c | d | e | result |
@@ -524,20 +524,19 @@ example field_accepted(WithAsName) = false
 
 ## Not checked
 
-A dot is a new symbol, and the tokenizer's own file is where its
-spelling belongs. Until that file says so, this is what is meant:
+A dot is a symbol, and the tokenizer's own file is where its spelling
+belongs. This is what is meant:
 
-- A dot on its own is a symbol. Two dots are still the range symbol, and
-  the longest symbol that fits is still the one taken, so `p.a..5` is a
+- A dot on its own is a symbol. Two dots are the range symbol, and
+  the longest symbol that fits is the one taken, so `p.a..5` is a
   name, a dot, a name, the range symbol and an Integer.
-- A dot with a digit on both sides is still part of a float: `1.5` is
+- A dot with a digit on both sides is part of a float: `1.5` is
   one float, and `p.x1.5` is a name, a dot, the name x1, a dot and an
   Integer.
 - A number, a dot and a name, as in `1.a` or `1 .a`, are an Integer, a dot
   and a name. The tokenizer accepts that, and the checker refuses it,
   because an Integer has no fields. `1.` and `.5` are likewise an Integer and a
-  dot, and a dot and an Integer, which the parser refuses. They used to be
-  failures of the tokenizer.
+  dot, and a dot and an Integer, which the parser refuses.
 
 Also not checked:
 
@@ -556,10 +555,10 @@ Also not checked:
 - [x] Must a case name all of its values? All or none.
 - [x] May two terms use the same field name? Yes. Which field is meant comes from the term of the value in front of the dot.
 - [x] May a case of a term with several cases name its values? Yes, for the reader. But a dot and a copy are refused for such a term; a `match` takes it apart.
-- [x] Why not allow a dot when every case has the field? One rule is easier to hold in the head, and nothing yet needs more.
-- [x] May a value be built or taken apart by field name? No. By position only, as before.
+- [x] Why not allow a dot when every case has the field? One rule is easier to hold in the head, and nothing needs more.
+- [x] May a value be built or taken apart by field name? No. By position only.
 - [x] Is a copy checked against the limits of its fields' terms? No more than a case being built is. The checker looks at types; limits are checked where a value is handed to a requirement or given back.
 - [x] How does a copy sit among operators? It changes the one thing just before it, and each new value reaches as far right as it can. A copy inside another's field needs parentheses if the outer one has more fields to give.
 - [x] Are the new values worked out from the old value or one after another? All from the old value.
 - [x] May spaces go round a dot? Yes, as round any symbol.
-- [x] Is with a reserved word now? Yes.
+- [x] Is with a reserved word? Yes.

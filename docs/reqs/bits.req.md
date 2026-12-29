@@ -477,9 +477,7 @@ The rules:
 - An f32 is not used where an Integer is needed, nor the bits where an
   f32 is.
 - Both names are taken, like those of every built-in function. A spec
-  may not define its own. The older name bits_of is not built in: a
-  spec that uses it is refused like any unknown name, and a spec may
-  define its own.
+  may not define its own.
 
 ```spec
 term Trial:
@@ -503,7 +501,6 @@ term Trial:
   | OfBoth
   | BitsAsNatural
   | BitsWrittenAsSized
-  | OwnBitsOf
   | FromSingle
   | FromDouble
   | FromReal
@@ -525,7 +522,6 @@ term Trial:
   | BitsAsSingle
   | BitsAsSized
   | SingleAsBits
-  | OldName
   | FromTaken
   | BitsTaken
 
@@ -551,7 +547,6 @@ requirement bits_trial(trial: Trial) -> text
       | OfBoth             -> "define h(x: f32, d: f64) -> integer = bits(x + d)\n"
       | BitsAsNatural      -> "define h(x: f32) -> natural = bits(x)\n"
       | BitsWrittenAsSized -> "define h(x: f32) -> u32 = u32(bits(x))\n"
-      | OwnBitsOf          -> "define bits_of(x: f32) -> integer = bits(x)\n"
       | FromSingle         -> "define h(x: f32) -> f32 = f32_from_bits(x)\n"
       | FromDouble         -> "define h(d: f64) -> f32 = f32_from_bits(d)\n"
       | FromReal           -> "define h(x: real) -> f32 = f32_from_bits(x)\n"
@@ -573,7 +568,6 @@ requirement bits_trial(trial: Trial) -> text
       | BitsAsSingle       -> "define h(x: f32) -> f32 = bits(x)\n"
       | BitsAsSized        -> "define h(x: f32) -> u32 = bits(x)\n"
       | SingleAsBits       -> "define h(n: integer) -> integer = f32_from_bits(n)\n"
-      | OldName            -> "define h(x: f32) -> integer = bits_of(x)\n"
       | FromTaken          -> "define f32_from_bits(n: integer) -> integer = n\n"
       | BitsTaken          -> "define bits(x: f32) -> integer = 0\n"
 
@@ -584,7 +578,7 @@ requirement bits_accepted(trial: Trial) -> bool
       | FromTerm | OfTerm | NextAbove -> true
       | FromNatural | FromSized | FromSigned | FromNumber -> true
       | OfDouble | OfWidened | OfProduct | OfBoth -> true
-      | BitsAsNatural | BitsWrittenAsSized | OwnBitsOf -> true
+      | BitsAsNatural | BitsWrittenAsSized -> true
       | else -> false
 ```
 
@@ -605,7 +599,6 @@ requirement bits_accepted(trial: Trial) -> bool
 | OfProduct | true |
 | BitsAsNatural | true |
 | BitsWrittenAsSized | true |
-| OwnBitsOf | true |
 | FromSingle | false |
 | FromReal | false |
 | FromWrittenReal | false |
@@ -618,7 +611,6 @@ requirement bits_accepted(trial: Trial) -> bool
 | BitsAsSingle | false |
 | BitsAsSized | false |
 | SingleAsBits | false |
-| OldName | false |
 | FromTaken | false |
 | BitsTaken | false |
 
