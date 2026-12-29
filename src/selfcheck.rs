@@ -35,15 +35,6 @@ fn integer(digits: &str) -> Json {
     }
 }
 
-/// The number of 32 bits nearest to a number written with a point, when
-/// there is one, and otherwise the Real nearest to it.
-fn nearest_single(written: &str) -> Json {
-    match written.parse::<f32>() {
-        Ok(x) if x.is_finite() => float(x),
-        _ => json!({ "f64": format!("0x{:016x}", written.parse::<f64>().unwrap_or(f64::INFINITY).to_bits()) }),
-    }
-}
-
 fn float(x: f32) -> Json {
     json!({ "f32": format!("0x{:08x}", x.to_bits()) })
 }
@@ -52,11 +43,10 @@ fn token(t: &Token) -> Json {
     let (start, end) = (t.start, t.end);
     match &t.tok {
         Tok::Ident(s) => json!({ "Name": [s, start, end] }),
-        // The tokenizer keeps the digits of a number. They are reported here
-        // as the Integer they are, and for a number with a point as the
-        // number of 32 bits nearest to it.
-        Tok::Int(n) => json!({ "Int": [integer(n), start, end] }),
-        Tok::Real(x) => json!({ "Float": [nearest_single(x), start, end] }),
+        // The tokenizer keeps the digits of a number. Without a point they
+        // are reported as the Integer they are, and with one as they stand.
+        Tok::Int(n) => json!({ "Integer": [integer(n), start, end] }),
+        Tok::Real(digits) => json!({ "Real": [digits, start, end] }),
         Tok::Str(s) => json!({ "Text": [s, start, end] }),
         Tok::Sym(s) => json!({ "Symbol": [s, start, end] }),
         Tok::Eof => unreachable!("scan does not add an end marker"),
@@ -73,33 +63,108 @@ fn tokens(source: &str) -> Json {
                 Problem::Unexpected => "Unexpected",
                 Problem::Unclosed => "Unclosed",
                 Problem::Escape => "Escape",
-                Problem::RealTooLarge => "FloatTooLarge",
+                Problem::RealTooLarge => "RealTooLarge",
             };
             json!({ "Failed": [found, { problem: [] }, f.at] })
         }
     }
 }
 
-/// The value of one number, read by the tokenizer itself.
-fn number(written: &str) -> Json {
+/// The one number some digits are to the tokenizer itself: None when it
+/// refuses them.
+fn number_token(written: &str) -> Option<Tok> {
     match scan(written, 1) {
-        (found, None) => match found.first().map(|t| &t.tok) {
-            Some(Tok::Int(n)) => json!({ "IntValue": [integer(n)] }),
-            Some(Tok::Real(x)) => json!({ "FloatValue": [nearest_single(x)] }),
-            _ => unreachable!("digits are a number"),
+        (found, None) => match found.as_slice() {
+            [Token { tok: number @ (Tok::Int(_) | Tok::Real(_)), .. }] => Some(number.clone()),
+            _ => unreachable!("digits are one number"),
         },
-        (_, Some(_)) => json!({ "FloatOverflow": [] }),
+        (_, Some(_)) => None,
     }
+}
+
+/// The Integer the tokenizer makes of some digits.
+fn integer_value(digits: &str) -> Json {
+    match number_token(digits) {
+        Some(Tok::Int(n)) => integer(&n),
+        _ => unreachable!("digits without a point are an Integer"),
+    }
+}
+
+/// A count times two to the power of a scale, written out in full with
+/// one more digit after it, or a hair to one side of that: the digits
+/// before the point and the digits after.
+fn beside(count: &Json, scale: &Json, side: &Json, bits: u64, lowest: i64, highest: i64) -> Maybe<(String, String)> {
+    let count = match crate::wire::from_json(&Base::INTEGER, &Cases::default(), count) {
+        Ok(Value::Int(n)) => n,
+        _ => return wrong(count),
+    };
+    if count.is_negative() || count >= Int::Small(1).shifted(bits) {
+        return Err(No::Outside);
+    }
+    let scale = within(scale, lowest, highest)?;
+    let nudge = match bare(side)? {
+        "Under" => -1,
+        "Exactly" => 0,
+        "Over" => 1,
+        _ => return wrong(side),
+    };
+    // Halving is five tenths, so each halving is one more place and five times the digits.
+    let places = (-scale).max(0) as usize;
+    let exact = if scale >= 0 { count.shifted(scale as u64) } else { (0..places).fold(count, |n, _| n.mul(&Int::Small(5))) };
+    let last = exact.mul(&Int::Small(10)).add(&Int::Small(nudge));
+    let digits = if last.is_negative() { "0".to_string() } else { last.to_string() };
+    let digits = format!("{digits:0>width$}", width = places + 2);
+    let (whole, fraction) = digits.split_at(digits.len() - (places + 1));
+    Ok((whole.to_string(), fraction.to_string()))
+}
+
+/// The text a `Written` of tokenizer.req.md stands for.
+fn spelling(written: &Json) -> Maybe<String> {
+    const DIGITS: &str = "0123456789";
+    let digits = |j: &Json| -> Maybe<String> {
+        let s = letters(j, 320, DIGITS)?;
+        if s.is_empty() { Err(No::Outside) } else { Ok(s.to_string()) }
+    };
+    let (whole, fraction) = match node(written)? {
+        ("Spelled", [whole, fraction]) => (digits(whole)?, digits(fraction)?),
+        ("Beside64", [count, scale, side]) => beside(count, scale, side, 54, -1075, 970)?,
+        ("Beside32", [count, scale, side]) => beside(count, scale, side, 25, -150, 103)?,
+        _ => return wrong(written),
+    };
+    Ok(format!("{whole}.{fraction}"))
+}
+
+/// What a number written with a point is once the tokenizer has taken
+/// it: the Real it is on its own, or the f32 it is when it meets one.
+fn written_value(requirement: &str, written: &Json) -> Maybe<Json> {
+    let text = spelling(written)?;
+    let read = match number_token(&text) {
+        Some(Tok::Real(text)) => Some(Written { negative: false, text }),
+        Some(_) => unreachable!("digits with a point are a Real"),
+        None => None,
+    };
+    Ok(match requirement {
+        "spelling" => json!(text),
+        "real_value" => match read.map(|w| w.own()) {
+            Some(Value::Real(d)) => json!({ "RealValue": [{ "f64": format!("0x{:016x}", d.to_bits()) }] }),
+            _ => json!({ "NoReal": [] }),
+        },
+        _ => match read.and_then(|w| w.takes_on(Num::F32)) {
+            Some(Value::F32(x)) => json!({ "F32Value": [float(x)] }),
+            _ => json!({ "NoF32": [] }),
+        },
+    })
 }
 
 // ---- docs/reqs/expressions.req.md
 //
-// An expression arrives as the tree that file's `Expr` term describes, and
-// is turned into the tool's own syntax tree to be written out, read back,
-// typed and run by the real code.
+// An expression arrives as the tree that file's `Expr` term describes. It
+// is written out as source text here, on its own, and the real parser,
+// checker and evaluator are run on that text. A tree that breaks one of
+// the file's terms is turned away, as any implementation must.
 
 // (case in the spec, operator, precedence)
-const OPERATORS: [(&str, Op, u8); 15] = [
+const OPERATORS: [(&str, Op, u8); 18] = [
     ("Implies", Op::Implies, 1),
     ("Or", Op::Or, 2),
     ("And", Op::And, 3),
@@ -113,23 +178,31 @@ const OPERATORS: [(&str, Op, u8); 15] = [
     ("Add", Op::Add, 7),
     ("Sub", Op::Sub, 7),
     ("Mul", Op::Mul, 8),
-    ("Div", Op::Div, 8),
+    ("Over", Op::Div, 8),
+    ("Div", Op::FloorDiv, 8),
+    ("Mod", Op::Mod, 8),
+    ("Quot", Op::Quot, 8),
     ("Rem", Op::Rem, 8),
 ];
 
-const FUNCTIONS: [(&str, &str); 11] = [
+const FUNCTIONS: [(&str, &str); 12] = [
     ("Min", "min"),
     ("Max", "max"),
     ("Abs", "abs"),
     ("Len", "len"),
     ("Floor", "floor"),
     ("ToF32", "f32"),
+    ("ToU8", "u8"),
     ("ToText", "text"),
     ("CharAt", "char_at"),
     ("At", "at"),
     ("Sqrt", "sqrt"),
     ("Contains", "contains"),
 ];
+
+// The two written numbers the file chooses for where they fall.
+const HUGE: &str = "9007199254740993";
+const MIDWAY: &str = "1.0000000596046447753906251";
 
 /// The one case of a value written as `{"Case": [values]}`.
 fn case(j: &Json) -> Result<(&str, &Vec<Json>), String> {
@@ -138,36 +211,42 @@ fn case(j: &Json) -> Result<(&str, &Vec<Json>), String> {
     Ok((name.as_str(), values.as_array().ok_or_else(wrong)?))
 }
 
-fn tree(j: &Json) -> Result<Expr, String> {
-    let (name, p) = case(j)?;
-    let bad = || format!("{j} is not an expression");
-    let sub = |i: usize| p.get(i).ok_or_else(bad).and_then(tree).map(Box::new);
-    let all = |i: usize| p.get(i).and_then(|v| v.as_array()).ok_or_else(bad)?.iter().map(tree).collect::<Result<Vec<_>, _>>();
-    let text = |i: usize| p.get(i).and_then(|v| v.as_str()).map(String::from).ok_or_else(bad);
-    let int = |i: usize| p.get(i).and_then(|v| v.as_i64()).ok_or_else(bad);
-    let kind = match name {
-        "Int" => Kind::Num(Written { negative: int(0)? < 0, text: int(0)?.unsigned_abs().to_string() }),
-        // Float(n) is the number n and a half.
-        "Float" => Kind::Num(Written { negative: int(0)? < 0, text: format!("{}.5", int(0)?.unsigned_abs()) }),
-        "Bool" => Kind::Lit(Value::Bool(p.first().and_then(|v| v.as_bool()).ok_or_else(bad)?)),
-        "Text" => Kind::Lit(Value::Text(text(0)?)),
-        "Var" => Kind::Var(text(0)?),
-        "Neg" => Kind::Neg(sub(0)?),
-        "Not" => Kind::Not(sub(0)?),
-        "Bin" => {
-            let operator = case(p.first().ok_or_else(bad)?)?.0;
-            let (_, op, _) = OPERATORS.iter().find(|(n, _, _)| *n == operator).ok_or_else(bad)?;
-            Kind::Bin(*op, sub(1)?, sub(2)?)
+/// A name: one letter from a to e.
+fn expression_word(j: &Json) -> Maybe<String> {
+    let word = letters(j, 1, "abcde")?;
+    if word.is_empty() { Err(No::Outside) } else { Ok(word.to_string()) }
+}
+
+/// The tool's own syntax tree for a tree of the file's `Expr` term, as it
+/// would be before anything is read: a minus sign is still a minus sign.
+fn tree(j: &Json) -> Maybe<Expr> {
+    let written = |text: String| Kind::Num(Written { negative: false, text });
+    let all = |j: &Json| items(j, 3)?.iter().map(tree).collect::<Maybe<Vec<Expr>>>();
+    let kind = match node(j)? {
+        ("Integer", [n]) => written(within(n, 0, 20)?.to_string()),
+        // Real(n) is the number n and a half.
+        ("Real", [n]) => written(format!("{}.5", within(n, 0, 20)?)),
+        ("Huge", []) => written(HUGE.to_string()),
+        ("Midway", []) => written(MIDWAY.to_string()),
+        ("Bool", [Json::Bool(b)]) => Kind::Lit(Value::Bool(*b)),
+        ("Text", [w]) => Kind::Lit(Value::Text(expression_word(w)?)),
+        ("Var", [w]) => Kind::Var(expression_word(w)?),
+        ("Neg", [x]) => Kind::Neg(Box::new(tree(x)?)),
+        ("Not", [x]) => Kind::Not(Box::new(tree(x)?)),
+        ("Bin", [o, l, r]) => {
+            let operator = bare(o)?;
+            let Some((_, op, _)) = OPERATORS.iter().find(|(n, _, _)| *n == operator) else { return wrong(o) };
+            Kind::Bin(*op, Box::new(tree(l)?), Box::new(tree(r)?))
         }
-        "If" => Kind::If(sub(0)?, sub(1)?, sub(2)?),
-        "Let" => Kind::Let(text(0)?, sub(1)?, sub(2)?),
-        "Call" => {
-            let function = case(p.first().ok_or_else(bad)?)?.0;
-            let (_, written) = FUNCTIONS.iter().find(|(n, _)| *n == function).ok_or_else(bad)?;
-            Kind::Call(written.to_string(), all(1)?)
+        ("If", [c, t, f]) => Kind::If(Box::new(tree(c)?), Box::new(tree(t)?), Box::new(tree(f)?)),
+        ("Let", [w, v, b]) => Kind::Let(expression_word(w)?, Box::new(tree(v)?), Box::new(tree(b)?)),
+        ("Call", [f, args]) => {
+            let function = bare(f)?;
+            let Some((_, name)) = FUNCTIONS.iter().find(|(n, _)| *n == function) else { return wrong(f) };
+            Kind::Call(name.to_string(), all(args)?)
         }
-        "List" => Kind::List(all(0)?),
-        _ => return Err(bad()),
+        ("List", [args]) => Kind::List(all(args)?),
+        _ => return wrong(j),
     };
     Ok(Expr { kind, line: 1 })
 }
@@ -176,15 +255,17 @@ fn tree(j: &Json) -> Result<Expr, String> {
 fn untree(e: &Expr) -> Json {
     let each = |items: &[Expr]| items.iter().map(untree).collect::<Vec<Json>>();
     match &e.kind {
-        // A literal below zero is what the parser makes of a minus sign and a number.
+        // The parser makes a minus sign in front of a written number part of
+        // it. The file writes that as the number under one minus sign.
         Kind::Num(w) => {
-            // Minus zero is zero.
-            let below = w.negative && !w.is_zero();
-            let size = match w.text.split_once('.') {
-                Some((whole, _)) => json!({ "Float": [integer(whole)] }),
-                None => json!({ "Int": [integer(&w.text)] }),
+            let size = match (w.text.as_str(), w.text.split_once('.')) {
+                (HUGE, _) => json!({ "Huge": [] }),
+                (MIDWAY, _) => json!({ "Midway": [] }),
+                (_, Some((whole, "5"))) => whole.parse::<i64>().map_or(json!({ "Unknown": [] }), |n| json!({ "Real": [n] })),
+                (text, None) => text.parse::<i64>().map_or(json!({ "Unknown": [] }), |n| json!({ "Integer": [n] })),
+                _ => json!({ "Unknown": [] }),
             };
-            if below { json!({ "Neg": [size] }) } else { size }
+            if w.negative { json!({ "Neg": [size] }) } else { size }
         }
         Kind::Lit(Value::Bool(b)) => json!({ "Bool": [b] }),
         Kind::Lit(Value::Text(s)) => json!({ "Text": [s] }),
@@ -261,57 +342,76 @@ fn write(e: &Expr) -> String {
     }
 }
 
-fn type_tree(base: &Base) -> Json {
-    match base {
-        Base::Num(Num::Integer) => json!({ "TInt": [] }),
-        Base::Num(Num::F32) => json!({ "TF32": [] }),
-        // The expressions file has yet to learn of the other types for a number.
-        Base::Num(k) => json!({ "TNumber": [k.name()] }),
-        Base::Text => json!({ "TText": [] }),
-        Base::Bool => json!({ "TBool": [] }),
-        Base::List(item) => json!({ "TList": [type_tree(item)] }),
-        Base::Any | Base::Case(_) => json!({ "TAny": [] }),
-    }
+/// A type as the file's `Type` term has it. None for a type its trees
+/// cannot reach.
+fn type_tree(base: &Base) -> Option<Json> {
+    let name = match base {
+        Base::Num(Num::Number) => "TNumber",
+        Base::Num(Num::Integer) => "TInteger",
+        Base::Num(Num::Real) => "TReal",
+        Base::Num(Num::U8) => "TU8",
+        Base::Num(Num::F32) => "TF32",
+        Base::Text => "TText",
+        Base::Bool => "TBool",
+        Base::Any => "TAny",
+        Base::List(item) => return Some(json!({ "TList": [type_tree(item)?] })),
+        Base::Num(_) | Base::Case(_) => return None,
+    };
+    Some(json!({ name: [] }))
 }
 
-fn value_tree(v: &Value) -> Json {
-    match v {
-        Value::Int(_) => json!({ "VInt": [to_json(v)] }),
-        Value::F32(x) => json!({ "VF32": [float(*x)] }),
-        Value::Real(_) => json!({ "VReal": [to_json(v)] }),
-        Value::F64(_) => json!({ "VF64": [to_json(v)] }),
+/// A value as the file's `V` term has it: an Integer whatever its type, a
+/// Real whose precision is not stated as the 64 bits it is worked out in,
+/// and a number of 32 bits as its bits.
+fn value_tree(v: &Value) -> Option<Json> {
+    Some(match v {
+        Value::Int(_) => json!({ "VInteger": [to_json(v)] }),
+        Value::Real(d) => json!({ "VReal": [to_json(&Value::F64(*d))] }),
+        Value::F32(_) => json!({ "VF32": [to_json(v)] }),
         Value::Text(s) => json!({ "VText": [s] }),
         Value::Bool(b) => json!({ "VBool": [b] }),
-        Value::List(items) => json!({ "VList": [items.iter().map(value_tree).collect::<Vec<Json>>()] }),
-        Value::Case(..) => json!({ "Unknown": [] }),
-    }
+        Value::List(items) => json!({ "VList": [items.iter().map(value_tree).collect::<Option<Vec<Json>>>()?] }),
+        Value::F64(_) | Value::Case(..) => return None,
+    })
 }
 
-/// The names every expression may use: a is 3, b is "ab" and c is true.
+/// The names every expression may use: a is the Integer -7, b is "ab", c is
+/// true, d is the u8 250 and e is the f32 nearest to a tenth.
 fn given() -> (Vec<(String, Base)>, Vec<(&'static str, Value)>) {
-    let values = vec![("a", Value::int(3)), ("b", Value::Text("ab".to_string())), ("c", Value::Bool(true))];
-    (values.iter().map(|(n, v)| (n.to_string(), v.base())).collect(), values)
+    let all = [
+        ("a", Base::INTEGER, Value::int(-7)),
+        ("b", Base::Text, Value::Text("ab".to_string())),
+        ("c", Base::Bool, Value::Bool(true)),
+        ("d", Base::Num(Num::U8), Value::int(250)),
+        ("e", Base::Num(Num::F32), Value::F32(0.1)),
+    ];
+    (all.iter().map(|(n, b, _)| (n.to_string(), b.clone())).collect(), all.iter().map(|(n, _, v)| (*n, v.clone())).collect())
 }
 
-fn expression(requirement: &str, arg: &Json) -> Result<Json, String> {
-    let e = tree(arg)?;
+fn expression(requirement: &str, arg: &Json) -> Maybe<Json> {
+    let source = write(&tree(arg)?);
+    if requirement == "written" {
+        return Ok(json!(source));
+    }
+    // Everything else is asked of the text, through the real parser.
+    let read = parse_cell(&source, 1).map_err(|d| No::Wrong(format!("`{source}` was not read: {}", d.msg)))?;
     let (mut types, mut values) = given();
+    let outside = |what: String| No::Wrong(format!("`{source}` gave {what}, which the file has no word for"));
     Ok(match requirement {
-        "written" => json!(write(&e)),
-        "parsed" => untree(&parse_cell(&write(&e), 1).map_err(|d| d.msg)?),
-        "type_of" => match type_of(&e, &mut types) {
-            Ok((base, _)) => json!({ "Well": [type_tree(&base)] }),
+        "parsed" => untree(&read),
+        "type_of" => match type_of(&read, &mut types) {
+            Ok((base, _)) => json!({ "Well": [type_tree(&base).ok_or_else(|| outside(base.to_string()))?] }),
             Err(_) => json!({ "IllTyped": [] }),
         },
         _ => {
             // What is run is the expression as the checker leaves it.
-            let Ok((_, e)) = type_of(&e, &mut types) else {
+            let Ok((_, checked)) = type_of(&read, &mut types) else {
                 return Ok(json!({ "Ill": [] }));
             };
             let model =
                 Model { python: String::new(), terms: Vec::new(), cases: Cases::default(), reqs: Vec::new(), examples: Vec::new(), props: Vec::new() };
-            let result = match Interp::new(&model).eval(&e, &mut values) {
-                Ok(v) => json!({ "Gives": [value_tree(&v)] }),
+            let result = match Interp::new(&model).eval(&checked, &mut values) {
+                Ok(v) => json!({ "Gives": [value_tree(&v).ok_or_else(|| outside(v.to_string()))?] }),
                 Err(_) => json!({ "Fault": [] }),
             };
             result
@@ -2191,7 +2291,11 @@ fn newer(requirement: &str, args: &[Json]) -> Option<Maybe<Json>> {
 /// None when an argument breaks its term.
 fn answer(requirement: &str, args: &[Json]) -> Result<Option<Json>, String> {
     if let ("written" | "parsed" | "type_of" | "value_of", [arg]) = (requirement, args) {
-        return expression(requirement, arg).map(Some);
+        return match expression(requirement, arg) {
+            Ok(reply) => Ok(Some(reply)),
+            Err(No::Outside) => Ok(None),
+            Err(No::Wrong(why)) => Err(why),
+        };
     }
     if let "source" | "countdown" | "climb" | "outcome" = requirement {
         return specs(requirement, args);
@@ -2209,14 +2313,18 @@ fn answer(requirement: &str, args: &[Json]) -> Result<Option<Json>, String> {
         ("reading", [page]) => return reading(page).map(Some),
         _ => {}
     }
+    if let ("spelling" | "real_value" | "f32_value", [written]) = (requirement, args) {
+        return match written_value(requirement, written) {
+            Ok(reply) => Ok(Some(reply)),
+            Err(No::Outside) => Ok(None),
+            Err(No::Wrong(why)) => Err(why),
+        };
+    }
     let texts: Option<Vec<&str>> = args.iter().map(|a| a.as_str()).collect();
     let texts = texts.ok_or("arguments that are not text")?;
     Ok(match (requirement, texts.as_slice()) {
         ("tokens", [source]) => is_source(source).then(|| tokens(source)),
-        ("int_value", [digits]) => is_digits(digits, 25).then(|| number(digits)),
-        ("float_value", [whole, fraction]) => {
-            (is_digits(whole, 45) && is_digits(fraction, 45)).then(|| number(&format!("{whole}.{fraction}")))
-        }
+        ("integer_value", [digits]) => is_digits(digits, 320).then(|| integer_value(digits)),
         _ => return Err(format!("no requirement `{requirement}` taking {} arguments", args.len())),
     })
 }

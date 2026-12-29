@@ -783,45 +783,23 @@ Source text and Markdown that happen to be valid are too rare to hit by
 chance, so those files generate trees and lists of lines, and a
 requirement in each says what text a tree or a line stands for.
 
-Some of those requirements are written in Python for now:
+Every one of those requirements is written in Shall. That has a limit
+worth knowing. A requirement run by Shall's evaluator cannot catch a
+mistake that evaluator shares. So the files at the bottom, `doubles.req.md`
+and `whole_numbers.req.md`, work arithmetic out digit by digit and bit by
+bit from little more than adding and comparing small numbers, and the files
+above them say which arithmetic is done and when it is an error.
+
+Some of them were first written in Python:
 
 ```
 requirement tokens(source: Source) -> Lexed in python
 ```
 
-The body is the Python function of that name in a `python` block of the
-same file. The terms, examples and properties around it are ordinary
-Shall.
-
-| File | In Shall | In Python |
-|---|---|---|
-| `tokenizer.req.md` | `tokens`, `int_value` | `float_value` |
-| `expressions.req.md` | `written`, `parsed`, `type_of` | `value_of` |
-| `markdown.req.md` | all of it | |
-| `specs.req.md` | all of it | |
-| `slices.req.md` | all of it | |
-| `patterns.req.md` | all of it | |
-| `preconditions.req.md` | all of it | |
-| `fields.req.md` | all of it | |
-| `bits.req.md` | all of it | |
-| `whole_numbers.req.md` | all of it | |
-| `doubles.req.md` | all of it | |
-| `numbers.req.md` | all of it | |
-| `conversions.req.md` | all of it | |
-| `tolerance.req.md` | all of it | |
-
-A requirement written in Shall can call one written in Python, but not
-the other way round. So `value_of` keeps a Python copy of the type rules
-that `type_of` states in Shall, until it moves too.
-
-There are two reasons for the Python. The language cannot yet describe all of
-itself, and a requirement run by Shall's evaluator could not catch a
-mistake that evaluator shares, whereas Python shares nothing with it.
-
-This is not a feature of the language. Only a build made with
-`cargo build --features bootstrap` accepts it, released builds do not,
-and the plan is for each file to move to Shall as the language becomes
-able to say it.
+The body was the Python function of that name in a `python` block of the
+same file. No file uses this any more. It was never a feature of the
+language: only a build made with `cargo build --features bootstrap` accepts
+it, and released builds do not.
 
 ## Editor support
 
