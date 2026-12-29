@@ -1,0 +1,58 @@
+# Checks every push and pull request. The main branch takes a commit only
+# once these have passed on it.
+name: Check
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to a branch replaces the run of the older one.
+concurrency:
+  group: check-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Unit tests
+    # A pull request from a branch of this repository was already checked
+    # when the branch was pushed.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unit tests
+        run: cargo test --locked
+
+      - name: Unit tests of the build that checks itself
+        run: cargo test --locked --features bootstrap
+
+  self:
+    name: Shall against its own requirements
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Shall against its own requirements
+        run: tests/self_test.sh
+
+  examples:
+    name: Examples and language server
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Match the Rust, Python and Go examples against the spec
+        run: examples/run.sh
+
+      - name: Language server
+        run: python3 tests/lsp_test.py
