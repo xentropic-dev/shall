@@ -2,7 +2,7 @@
 Arithmetic binds tighter than comparison, comparison tighter than logic
 ================================================================================
 
-requirement r(a: int, b: int) -> bool = a + b * 2 > 3 and not a == b or true
+requirement r(a: integer, b: integer) -> bool = a + b * 2 > 3 and not a == b or true
 
 --------------------------------------------------------------------------------
 
@@ -68,8 +68,8 @@ requirement r(x: f32) -> f32 =
 Text joining with a parenthesized if
 ================================================================================
 
-requirement log(n: int) -> text
-  = to_text(n) ++ (if n == 1 then " tile" else " tiles")
+requirement log(n: integer) -> text
+  = text(n) ++ (if n == 1 then " tile" else " tiles")
 
 --------------------------------------------------------------------------------
 
@@ -83,7 +83,7 @@ requirement log(n: int) -> text
     result: (primitive_type)
     body: (binary_expression
       left: (call
-        function: (identifier)
+        function: (primitive_type)
         arguments: (arguments
           (identifier)))
       right: (parenthesized

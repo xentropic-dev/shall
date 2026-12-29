@@ -9,7 +9,7 @@ condition between its result type and its `=`:
 ```
 define NAME(PARAMETERS) -> TYPE where CONDITION = EXPRESSION
 
-define digit_at(digits: text, place: int) -> int
+define digit_at(digits: text, place: integer) -> integer
   where 0 <= place and place < len(digits)
   = code(char_at(digits, place)) - code("0")
 ```
@@ -25,10 +25,10 @@ tokenizer, the parser, the checker and the evaluator.
 Every spec here has the same outline, with two parts left open:
 
 ```
-define g(a: int, b: int) -> int where CONDITION
+define g(a: integer, b: integer) -> integer where CONDITION
   = a - b
 
-requirement f(a: int, b: int) -> int
+requirement f(a: integer, b: integer) -> integer
   = BODY
 ```
 
@@ -36,7 +36,7 @@ The condition is about g's own a and b. The body is f's, and may call g
 with whatever it likes.
 
 ```spec
-term Small: int, 0..3
+term Small: integer, 0..3
 
 term Operand: Lit(Small) | A | B
 
@@ -65,7 +65,7 @@ spells out.
 ```spec
 define operand_text(o: Operand) -> text
   = match o
-      | Lit(v) -> to_text(v)
+      | Lit(v) -> text(v)
       | A      -> "a"
       | B      -> "b"
 
@@ -73,13 +73,13 @@ define condition_text(c: Condition) -> text
   = match c
       | Always        -> "true"
       | Less(x, y)    -> operand_text(x) ++ " < " ++ operand_text(y)
-      | Divides(x, y) -> operand_text(y) ++ " % " ++ operand_text(x) ++ " == 0"
+      | Divides(x, y) -> operand_text(y) ++ " rem " ++ operand_text(x) ++ " == 0"
       | Both(c1, c2)   -> "(" ++ condition_text(c1) ++ " and " ++ condition_text(c2) ++ ")"
       | Either(c1, c2) -> "(" ++ condition_text(c1) ++ " or " ++ condition_text(c2) ++ ")"
 
 define int_text(e: IntExpr) -> text
   = match e
-      | Num(v)      -> to_text(v)
+      | Num(v)      -> text(v)
       | GivenA      -> "a"
       | GivenB      -> "b"
       | Plus(x, y)  -> "(" ++ int_text(x) ++ " + " ++ int_text(y) ++ ")"
@@ -88,33 +88,33 @@ define int_text(e: IntExpr) -> text
           -> "(if " ++ int_text(x) ++ " < " ++ int_text(y) ++ " then " ++ int_text(p) ++ " else " ++ int_text(q) ++ ")"
 
 requirement guard_source(condition: Condition, body: IntExpr) -> text
-  = "define g(a: int, b: int) -> int where " ++ condition_text(condition) ++ "\n"
+  = "define g(a: integer, b: integer) -> integer where " ++ condition_text(condition) ++ "\n"
     ++ "  = a - b\n"
     ++ "\n"
-    ++ "requirement f(a: int, b: int) -> int\n"
+    ++ "requirement f(a: integer, b: integer) -> integer\n"
     ++ "  = " ++ int_text(body) ++ "\n"
 ```
 
 ```spec
 example guard_source(Less(B, A), CallG(GivenA, GivenB))
-  = "define g(a: int, b: int) -> int where b < a\n  = a - b\n\nrequirement f(a: int, b: int) -> int\n  = g(a, b)\n"
+  = "define g(a: integer, b: integer) -> integer where b < a\n  = a - b\n\nrequirement f(a: integer, b: integer) -> integer\n  = g(a, b)\n"
 
 example guard_source(Both(Less(Lit(0), A), Divides(A, B)), Pick(GivenB, GivenA, CallG(GivenA, Num(1)), Plus(GivenA, Num(2))))
-  = "define g(a: int, b: int) -> int where (0 < a and b % a == 0)\n  = a - b\n\nrequirement f(a: int, b: int) -> int\n  = (if b < a then g(a, 1) else (a + 2))\n"
+  = "define g(a: integer, b: integer) -> integer where (0 < a and b rem a == 0)\n  = a - b\n\nrequirement f(a: integer, b: integer) -> integer\n  = (if b < a then g(a, 1) else (a + 2))\n"
 
 example guard_source(Either(Always, Less(A, Lit(3))), Num(0))
-  = "define g(a: int, b: int) -> int where (true or a < 3)\n  = a - b\n\nrequirement f(a: int, b: int) -> int\n  = 0\n"
+  = "define g(a: integer, b: integer) -> integer where (true or a < 3)\n  = a - b\n\nrequirement f(a: integer, b: integer) -> integer\n  = 0\n"
 ```
 
 ## The answer to a question
 
-A question is f asked with two ints. The tool is given the source that
+A question is f asked with two Integers. The tool is given the source that
 `guard_source` gives, and asked for f of those two. Every such spec is
 sound and every argument satisfies its type, so the answer is either a
 value or a fault.
 
 ```spec
-term Outcome: Fault | Gives(int)
+term Outcome: Fault | Gives(integer)
 ```
 
 The rules:
@@ -138,9 +138,9 @@ whether it is true when it is not. A call keeps the condition when it is
 gives its value when it does not.
 
 ```spec
-term Reach: int, -100..100
+term Reach: integer, -100..100
 
-define operand(o: Operand, a: Reach, b: Reach) -> int
+define operand(o: Operand, a: Reach, b: Reach) -> integer
   = match o
       | Lit(v) -> v
       | A      -> a
@@ -158,7 +158,7 @@ define holds(c: Condition, a: Reach, b: Reach) -> bool
   = match c
       | Always         -> true
       | Less(x, y)     -> operand(x, a, b) < operand(y, a, b)
-      | Divides(x, y)  -> operand(x, a, b) != 0 and operand(y, a, b) % operand(x, a, b) == 0
+      | Divides(x, y)  -> operand(x, a, b) != 0 and operand(y, a, b) rem operand(x, a, b) == 0
       | Both(c1, c2)   -> holds(c1, a, b) and holds(c2, a, b)
       | Either(c1, c2) -> holds(c1, a, b) or holds(c2, a, b)
 
@@ -175,7 +175,7 @@ define wrong(e: IntExpr, c: Condition, a: Small, b: Small) -> bool
              or (if worth(x, c, a, b) < worth(y, c, a, b) then wrong(p, c, a, b) else wrong(q, c, a, b))
       | else        -> false
 
-define worth(e: IntExpr, c: Condition, a: Small, b: Small) -> int
+define worth(e: IntExpr, c: Condition, a: Small, b: Small) -> integer
   = match e
       | Num(v)      -> v
       | GivenA      -> a
@@ -330,19 +330,19 @@ term Trial:
 
 requirement guard_trial(trial: Trial) -> text
   = match trial
-      | OnDefinition  -> "define h(a: int) -> int where a > 0 = a\n"
-      | NoParameters  -> "define h() -> int where true = 1\n"
-      | CallsAnother  -> "define p(a: int) -> bool = a > 0\ndefine h(a: int) -> int where p(a) = a\n"
-      | CallsItself   -> "define h(a: int) -> int where a <= 0 or h(a - 1) >= 0 = a\n"
-      | WithLet       -> "define h(a: int) -> int where let c = a + 1 in c > 0 = a\n"
-      | OnRequirement -> "requirement h(a: int) -> int where a > 0 = a\n"
-      | NotBool       -> "define h(a: int) -> int where a + 1 = a\n"
-      | UnknownName   -> "define h(a: int) -> int where q > 0 = a\n"
-      | Twice         -> "define h(a: int) -> int where a > 0 where a < 9 = a\n"
-      | Empty         -> "define h(a: int) -> int where = a\n"
-      | AfterBody     -> "define h(a: int) -> int = a where a > 0\n"
-      | BeforeResult  -> "define h(a: int) where a > 0 -> int = a\n"
-      | AsName        -> "define h(where: int) -> int = where\n"
+      | OnDefinition  -> "define h(a: integer) -> integer where a > 0 = a\n"
+      | NoParameters  -> "define h() -> integer where true = 1\n"
+      | CallsAnother  -> "define p(a: integer) -> bool = a > 0\ndefine h(a: integer) -> integer where p(a) = a\n"
+      | CallsItself   -> "define h(a: integer) -> integer where a <= 0 or h(a - 1) >= 0 = a\n"
+      | WithLet       -> "define h(a: integer) -> integer where let c = a + 1 in c > 0 = a\n"
+      | OnRequirement -> "requirement h(a: integer) -> integer where a > 0 = a\n"
+      | NotBool       -> "define h(a: integer) -> integer where a + 1 = a\n"
+      | UnknownName   -> "define h(a: integer) -> integer where q > 0 = a\n"
+      | Twice         -> "define h(a: integer) -> integer where a > 0 where a < 9 = a\n"
+      | Empty         -> "define h(a: integer) -> integer where = a\n"
+      | AfterBody     -> "define h(a: integer) -> integer = a where a > 0\n"
+      | BeforeResult  -> "define h(a: integer) where a > 0 -> integer = a\n"
+      | AsName        -> "define h(where: integer) -> integer = where\n"
 
 requirement guard_accepted(trial: Trial) -> bool
   = match trial
@@ -393,7 +393,7 @@ Also not checked:
   against their terms, or after. After: an argument that breaks its term
   is a fault without the condition being looked at. Either way the call
   is a fault.
-- Conditions over anything but two ints, and conditions that call other
+- Conditions over anything but two Integers, and conditions that call other
   definitions, beyond the checker accepting them.
 - That a call is still worked out only once, condition and all.
 - What the checker says when it refuses a spec. Only that it does.

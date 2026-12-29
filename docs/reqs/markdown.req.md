@@ -15,7 +15,7 @@ heading, so a page is given as a list of lines, each one of a few kinds.
 
 ```spec
 term Word:  text, 1..3 chars of "a_1"
-term Level: int, 1..3
+term Level: integer, 1..3
 
 term Marker: Ticks | LongTicks | Tildes
 term Tag:    Spec | Python | Other | Bare
@@ -94,16 +94,16 @@ example line_text(Blank) = ""
 ## What is read
 
 ```spec
-term Span:     Block(int, int)
-term Section:  Under(int, text)
-term TableRow: Cells(int, list of text)
-term Table:    ExamplesFor(text, int, list of text, list of TableRow)
-term Question: Asked(int, text)
-term Naming:   Mentioned(int, text)
+term Span:     Block(integer, integer)
+term Section:  Under(integer, text)
+term TableRow: Cells(integer, list of text)
+term Table:    ExamplesFor(text, integer, list of text, list of TableRow)
+term Question: Asked(integer, text)
+term Naming:   Mentioned(integer, text)
 
 term Reading:
   | Read(list of text, list of text, list of Span, list of Section, list of Table, list of Question, list of Naming)
-  | NeverClosed(int)
+  | NeverClosed(integer)
 ```
 
 Lines are numbered from 1. A reading holds, in order:
@@ -127,15 +127,15 @@ taking text apart. `after` is a text without its first few characters.
 at the start of a text and at its end.
 
 ```spec
-define after(s: text, n: int) -> text
+define after(s: text, n: integer) -> text
   where 0 <= n and n <= len(s)
   = slice(s, n, len(s))
 
-define leading(s: text, c: text) -> int
+define leading(s: text, c: text) -> integer
   where len(c) == 1
   = if starts_with(s, c) then 1 + leading(after(s, 1), c) else 0
 
-define trailing(s: text, c: text) -> int
+define trailing(s: text, c: text) -> integer
   where len(c) == 1
   = if ends_with(s, c) then 1 + trailing(slice(s, 0, len(s) - 1), c) else 0
 
@@ -167,7 +167,7 @@ appears, and gives the whole length when it appears nowhere.
 front are gone. `without` leaves a character out everywhere.
 
 ```spec
-define before(s: text, c: text) -> int
+define before(s: text, c: text) -> integer
   where len(c) == 1
   = if s == "" or starts_with(s, c) then 0
     else 1 + before(after(s, 1), c)
@@ -224,8 +224,8 @@ they have got, and four things more:
 ```spec
 term FenceMark: text, 1..1 chars of "`~"
 
-term Fencing: Outside | Within(mark: FenceMark, length: int, word: text, opened: int)
-term Above:   HeadingAbove(level: int, name: text)
+term Fencing: Outside | Within(mark: FenceMark, length: integer, word: text, opened: integer)
+term Above:   HeadingAbove(level: integer, name: text)
 term InForce: NoExamples | ExamplesOf(text)
 term Pending: NoTable | Begun(Table)
 
@@ -261,7 +261,7 @@ the same character, at least as many of them, and nothing else. A fence
 ends any table being read.
 
 ```spec
-term Opening: NotAFence | Opens(mark: FenceMark, length: int, word: text)
+term Opening: NotAFence | Opens(mark: FenceMark, length: integer, word: text)
 
 define fence_of(t: text, mark: FenceMark) -> Opening
   = let length = leading(t, mark) in
@@ -271,11 +271,11 @@ define fence_of(t: text, mark: FenceMark) -> Opening
 define opening(t: text) -> Opening
   = if starts_with(t, "~") then fence_of(t, "~") else fence_of(t, "`")
 
-define open_block(so_far: Progress, number: int, t: text) -> Progress
+define open_block(so_far: Progress, line_number: integer, t: text) -> Progress
   = let Opens(mark, length, word) = opening(t) else so_far in
-    end_table(so_far) with fence = Within(mark, length, word, number)
+    end_table(so_far) with fence = Within(mark, length, word, line_number)
 
-define closes_block(t: text, mark: FenceMark, length: int) -> bool
+define closes_block(t: text, mark: FenceMark, length: integer) -> bool
   = let run = leading(t, mark) in
     run >= length and trimmed(after(t, run)) == ""
 
@@ -301,14 +301,14 @@ and a line inside a Python block is a line of the Python. The fences
 themselves are neither. Closing a spec block adds it to the blocks.
 
 ```spec
-define in_block(so_far: Progress, number: int, line: text) -> Progress
+define in_block(so_far: Progress, line_number: integer, line: text) -> Progress
   where so_far.fence != Outside
   = let Within(mark, length, word, opened) = so_far.fence else so_far in
     let closed = closes_block(without_leading(line, " "), mark, length) in
     so_far with
       spec_lines   = so_far.spec_lines ++ [if word == "spec" and not closed then line else ""],
       python_lines = so_far.python_lines ++ [if word == "python" and not closed then line else ""],
-      blocks       = if word == "spec" and closed then so_far.blocks ++ [Block(opened, number)]
+      blocks       = if word == "spec" and closed then so_far.blocks ++ [Block(opened, line_number)]
                      else so_far.blocks,
       fence        = if closed then Outside else so_far.fence
 ```
@@ -337,7 +337,7 @@ define is_heading(t: text) -> bool
 define heading_title(t: text) -> text
   = trimmed(without_trailing(trimmed(without_leading(t, "#")), "#"))
 
-define still_open(path: list of Above, level: int) -> list of Above
+define still_open(path: list of Above, level: integer) -> list of Above
   = if path == [] then []
     else if at(path, len(path) - 1).level >= level
       then still_open(slice(path, 0, len(path) - 1), level)
@@ -348,7 +348,7 @@ define joined(path: list of Above) -> text
     else if len(path) == 1 then at(path, 0).name
     else joined(slice(path, 0, len(path) - 1)) ++ " › " ++ at(path, len(path) - 1).name
 
-define heading(so_far: Progress, number: int, t: text) -> Progress
+define heading(so_far: Progress, line_number: integer, t: text) -> Progress
   = if not is_heading(t) then so_far
     else
       let level = leading(t, "#") in
@@ -357,7 +357,7 @@ define heading(so_far: Progress, number: int, t: text) -> Progress
       so_far with
         path     = path,
         examples = examples_named(title),
-        sections = so_far.sections ++ [Under(number, joined(path))]
+        sections = so_far.sections ++ [Under(line_number, joined(path))]
 
 example is_heading("## a") = true
 example is_heading("##a") = false
@@ -407,10 +407,10 @@ define only_dashes(cell: text) -> bool
 define is_rule(row: list of text) -> bool
   = row == [] or (at(row, 0) != "" and only_dashes(at(row, 0)) and is_rule(slice(row, 1, len(row))))
 
-define with_row(table: Table, number: int, row: list of text) -> Table
+define with_row(table: Table, line_number: integer, row: list of text) -> Table
   = let ExamplesFor(name, line, header, rows) = table in
     if is_rule(row) and rows == [] then table
-    else ExamplesFor(name, line, header, rows ++ [Cells(number, row)])
+    else ExamplesFor(name, line, header, rows ++ [Cells(line_number, row)])
 
 example cells("| a | 1 |") = ["a", "1"]
 example cells("a|| 1 ") = ["a", "", "1"]
@@ -429,12 +429,12 @@ define end_table(so_far: Progress) -> Progress
       | NoTable      -> so_far
       | Begun(table) -> so_far with tables = so_far.tables ++ [table], table = NoTable
 
-define table_line(so_far: Progress, number: int, t: text) -> Progress
+define table_line(so_far: Progress, line_number: integer, t: text) -> Progress
   = let ExamplesOf(name) = so_far.examples else end_table(so_far) in
     if not starts_with(t, "|") then end_table(so_far)
     else match so_far.table
-      | NoTable      -> so_far with table = Begun(ExamplesFor(name, number, cells(t), []))
-      | Begun(table) -> so_far with table = Begun(with_row(table, number, cells(t)))
+      | NoTable      -> so_far with table = Begun(ExamplesFor(name, line_number, cells(t), []))
+      | Begun(table) -> so_far with table = Begun(with_row(table, line_number, cells(t)))
 ```
 
 ### Open questions
@@ -446,9 +446,9 @@ and a space after the box. A ticked box is not a question.
 define is_question(t: text) -> bool
   = starts_with(t, "- [ ] ") or starts_with(t, "* [ ] ") or starts_with(t, "+ [ ] ")
 
-define question(so_far: Progress, number: int, t: text) -> Progress
+define question(so_far: Progress, line_number: integer, t: text) -> Progress
   = if not is_question(t) then so_far
-    else so_far with questions = so_far.questions ++ [Asked(number, trimmed(after(t, len("- [ ] "))))]
+    else so_far with questions = so_far.questions ++ [Asked(line_number, trimmed(after(t, len("- [ ] "))))]
 
 example is_question("* [ ] a") = true
 example is_question("- [x] a") = false
@@ -492,9 +492,9 @@ can be a mention. After a span the search goes on behind the run that
 closed it, and a run that nothing closes ends the search for that line.
 
 ```spec
-term SpanEnd: EndsAt(int) | NeverEnds
+term SpanEnd: EndsAt(integer) | NeverEnds
 
-define span_end(line: text, run: int, from: int) -> SpanEnd
+define span_end(line: text, run: integer, from: integer) -> SpanEnd
   where 0 <= from and from <= len(line)
   = if from == len(line) then NeverEnds
     else let here = leading(after(line, from), "`") in
@@ -502,19 +502,19 @@ define span_end(line: text, run: int, from: int) -> SpanEnd
       else if here == run then EndsAt(from)
       else span_end(line, run, from + here)
 
-define mentions_from(line: text, number: int, from: int) -> list of Naming
+define mentions_from(line: text, line_number: integer, from: integer) -> list of Naming
   where 0 <= from and from <= len(line)
   = if from == len(line) then []
     else let run = leading(after(line, from), "`") in
-      if run == 0 then mentions_from(line, number, from + 1)
+      if run == 0 then mentions_from(line, line_number, from + 1)
       else
         let EndsAt(end) = span_end(line, run, from + run) else [] in
         let span = slice(line, from + run, end) in
-        (if run == 1 and is_name(span) then [Mentioned(number, span)] else [])
-          ++ mentions_from(line, number, end + run)
+        (if run == 1 and is_name(span) then [Mentioned(line_number, span)] else [])
+          ++ mentions_from(line, line_number, end + run)
 
-define mentioned(so_far: Progress, number: int, line: text) -> Progress
-  = so_far with mentions = so_far.mentions ++ mentions_from(line, number, 0)
+define mentioned(so_far: Progress, line_number: integer, line: text) -> Progress
+  = so_far with mentions = so_far.mentions ++ mentions_from(line, line_number, 0)
 
 example span_end("a `b` c", 1, 3) = EndsAt(4)
 example span_end("a ``b` c``", 2, 4) = EndsAt(8)
@@ -532,22 +532,22 @@ remaining rules in turn: a line can be a heading and mention a name as
 well.
 
 ```spec
-define after_line(so_far: Progress, number: int, line: text) -> Progress
+define after_line(so_far: Progress, line_number: integer, line: text) -> Progress
   = let t = without_leading(line, " ") in
-    if so_far.fence != Outside then in_block(so_far, number, line)
-    else if opening(t) != NotAFence then open_block(not_code(so_far), number, t)
+    if so_far.fence != Outside then in_block(so_far, line_number, line)
+    else if opening(t) != NotAFence then open_block(not_code(so_far), line_number, t)
     else
-      let headed = heading(not_code(so_far), number, t) in
-      let asked = question(headed, number, t) in
-      let tabled = table_line(asked, number, t) in
-      mentioned(tabled, number, line)
+      let headed = heading(not_code(so_far), line_number, t) in
+      let asked = question(headed, line_number, t) in
+      let tabled = table_line(asked, line_number, t) in
+      mentioned(tabled, line_number, line)
 ```
 
 `after_lines` is the progress after the first lines of a page, and
 `reading` is what has been read after the last one.
 
 ```spec
-define after_lines(page: Page, count: int) -> Progress
+define after_lines(page: Page, count: integer) -> Progress
   where 0 <= count and count <= len(page)
   = if count == 0 then start()
     else after_line(after_lines(page, count - 1), count, line_text(at(page, count - 1)))

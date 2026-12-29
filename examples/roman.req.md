@@ -6,16 +6,17 @@ before a larger one is subtracted, but only in six pairs: IV (4), IX (9),
 XL (40), XC (90), CD (400) and CM (900).
 
 ```spec
-term Number: int, 1..3999
+term Number: integer, 1..3999
+term Left:   integer, 0..3999
 ```
 
 ## Writing a number
 
 Take the largest value that fits, write its symbol, and carry on with
-what is left.
+what is left, which is a `Left`: it may come down to 0.
 
 ```spec
-define numerals(n: int) -> text
+define numerals(n: Left) -> text
   = if n >= 1000 then "M"  ++ numerals(n - 1000)
     else if n >= 900 then "CM" ++ numerals(n - 900)
     else if n >= 500 then "D"  ++ numerals(n - 500)

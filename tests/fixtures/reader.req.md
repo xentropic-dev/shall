@@ -11,7 +11,7 @@ line left.
 ```spec
 term Word:  text, 0..4 chars of "ab"
 term Words: list of Word, 0..3 items
-term Place: int, 0..3
+term Place: integer, 0..3
 
 term Reader: Reading(words: Words, line: Place, done: bool)
 
@@ -35,7 +35,7 @@ A `Step` says what to do with a reader. `Skip` of nothing and `Stay` do
 nothing at all. `_` stands for a value that is not looked at.
 
 ```spec
-term Count: int, -1..2
+term Count: integer, -1..2
 term Step: Stay | Skip(Count) | Both(Step, Step)
 
 requirement idle(step: Step) -> bool
@@ -46,7 +46,7 @@ requirement idle(step: Step) -> bool
       | Both(Skip(_), Stay) -> false
       | else                -> false
 
-requirement skipped(step: Step) -> int
+requirement skipped(step: Step) -> integer
   = let Skip(n) = step else 0 in n
 
 example idle(Both(Stay, Skip(0))) = true

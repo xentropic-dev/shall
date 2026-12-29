@@ -19,7 +19,7 @@ row zero at the top.
 ```spec
 term Row:   text, 6..6 chars of ".#"
 term Grid:  list of Row, 6..6 items
-term Coord: int, 0..5
+term Coord: integer, 0..5
 ```
 
 ## What counts as a path
@@ -27,28 +27,28 @@ term Coord: int, 0..5
 A cell can be stood on when it is inside the grid and is open floor.
 
 ```spec
-define open(grid: Grid, x: int, y: int) -> bool
+define open(grid: Grid, x: integer, y: integer) -> bool
   = x >= 0 and x < 6 and y >= 0 and y < 6
     and char_at(at(grid, y), x) == "."
 ```
 
-`within` is the fewest steps from a cell to the goal when at most `budget`
+`fewest` is the fewest steps from a cell to the goal when at most `budget`
 steps are allowed, or 99 when the goal cannot be reached in that many.
 From a cell that is not the goal, the best you can do is one step plus the
 best from any neighbour, with one less step to spend.
 
 ```spec
-term Budget: int, 0..36
+term Budget: integer, 0..36
 
-define within(grid: Grid, x: int, y: int, goal_x: Coord, goal_y: Coord, budget: Budget) -> int
+define fewest(grid: Grid, x: integer, y: integer, goal_x: Coord, goal_y: Coord, budget: Budget) -> integer
   = if not open(grid, x, y) then 99
     else if x == goal_x and y == goal_y then 0
     else if budget == 0 then 99
     else min(99, 1 + min(
-      min(within(grid, x + 1, y, goal_x, goal_y, budget - 1),
-          within(grid, x - 1, y, goal_x, goal_y, budget - 1)),
-      min(within(grid, x, y + 1, goal_x, goal_y, budget - 1),
-          within(grid, x, y - 1, goal_x, goal_y, budget - 1))))
+      min(fewest(grid, x + 1, y, goal_x, goal_y, budget - 1),
+          fewest(grid, x - 1, y, goal_x, goal_y, budget - 1)),
+      min(fewest(grid, x, y + 1, goal_x, goal_y, budget - 1),
+          fewest(grid, x, y - 1, goal_x, goal_y, budget - 1))))
 ```
 
 ## The requirement
@@ -58,8 +58,8 @@ no path, which includes the case where the start or the goal is a wall. A
 grid has 36 cells, so no shortest path needs more than 36 steps.
 
 ```spec
-requirement shortest_path(grid: Grid, start_x: Coord, start_y: Coord, goal_x: Coord, goal_y: Coord) -> int
-  = let steps = within(grid, start_x, start_y, goal_x, goal_y, 36) in
+requirement shortest_path(grid: Grid, start_x: Coord, start_y: Coord, goal_x: Coord, goal_y: Coord) -> integer
+  = let steps = fewest(grid, start_x, start_y, goal_x, goal_y, 36) in
     if steps >= 99 then -1 else steps
 ```
 
@@ -72,7 +72,7 @@ A path is never shorter than the straight-line distance in steps, and
 going there is as far as coming back:
 
 ```spec
-define distance(a: int, b: int) -> int
+define distance(a: integer, b: integer) -> integer
   = abs(a - b)
 
 property for all grid: Grid, ax: Coord, ay: Coord, bx: Coord, by: Coord:

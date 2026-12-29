@@ -82,7 +82,7 @@ check("hover on a requirement shows its signature",
 check("hover counts the examples", "5 examples" in hover["contents"]["value"], hover)
 
 hover = ask("textDocument/hover", at("floor(force / mass)"))
-check("hover on a built-in explains it", "floor(x: f32) -> int" in hover["contents"]["value"], hover)
+check("hover on a built-in explains it", "floor(x: number) -> integer" in hover["contents"]["value"], hover)
 
 where = ask("textDocument/definition", at("Mass) -> Tiles"))
 line = spec.splitlines()[where["range"]["start"]["line"]]
@@ -106,8 +106,12 @@ diags = change(spec.replace("| 10.0      | 3.0      | 3        |", "| 10.0      
 check("a wrong example is reported on its row",
       len(diags) == 1 and "the example says 4, the requirement gives 3" in diags[0]["message"], diags)
 
+diags = change(spec.replace("else floor((force - f32(gap) * mass) / 4.0)", "else (force - f32(gap) * mass) / 4.0"))
+check("a type error is reported",
+      len(diags) == 1 and "declared to give integer but its body gives f32" in diags[0]["message"], diags)
+
 diags = change(spec.replace("/ 4.0)", "/ 4)"))
-check("a type error is reported", len(diags) == 1 and "cannot combine f32 and int" in diags[0]["message"], diags)
+check("a written number takes on the type it meets", diags == [], diags)
 
 labels = {i["label"] for i in ask("textDocument/completion", at("floor(force / mass)"))}
 check("names are still offered while the file has an error", "Force" in labels, labels)
@@ -133,9 +137,9 @@ for name in ["fizzbuzz", "leap_year", "fibonacci", "roman", "shortest_path"]:
     check(f"the {name} example has no diagnostics", diags == [], diags)
 
 grid_spec = (root / "examples/shortest_path.req.md").read_text()
-hover = ask("textDocument/hover", {"textDocument": {"uri": uri}, "position": position("within(grid, start_x", grid_spec)})
+hover = ask("textDocument/hover", {"textDocument": {"uri": uri}, "position": position("fewest(grid, start_x", grid_spec)})
 check("hover on a definition says define, with its list type",
-      "define within(grid: Grid, x: int" in hover["contents"]["value"], hover)
+      "define fewest(grid: Grid, x: integer" in hover["contents"]["value"], hover)
 hover = ask("textDocument/hover", {"textDocument": {"uri": uri}, "position": position("Grid,", grid_spec)})
 check("hover on a list term shows its item type and count",
       "term Grid: list of Row, 6..6 items" in hover["contents"]["value"], hover)
@@ -168,7 +172,7 @@ hover = reader_hover("Reader) -> Reader")
 check("hover on a term shows its field names",
       "term Reader: Reading(words: Words, line: Place, done: bool)" in hover["contents"]["value"], hover)
 hover = reader_hover("slice(word, 0")
-check("hover on slice explains it", "slice(x, from: int, to: int)" in hover["contents"]["value"], hover)
+check("hover on slice explains it", "slice(x, from: integer, to: integer)" in hover["contents"]["value"], hover)
 hover = reader_hover("where r.line")
 check("hover on where explains it", "where CONDITION" in hover["contents"]["value"], hover)
 hover = reader_hover("with line = r.line + 1")
@@ -200,7 +204,7 @@ diags = change(reader_spec.replace("let Skip(n) = step else 0 in n", "let Skip(n
 check("a let that can fail without an else is reported",
       len(diags) == 1 and "does not fit every value" in diags[0]["message"], diags)
 
-# Whole numbers of any size, doubles and the bits of an f32.
+# Integers of any size, sized types, tolerances and the bits of an f32.
 numbers_spec = (root / "tests/fixtures/numbers.req.md").read_text()
 diags = change(numbers_spec)
 check("the numbers fixture has no diagnostics", diags == [], diags)
@@ -211,30 +215,48 @@ def numbers_hover(needle):
 
 
 hover = numbers_hover("Dozen, b: Dozen")
-check("hover on a big term shows its range", "term Dozen: big, 0..12" in hover["contents"]["value"], hover)
+check("hover on an Integer term shows its range", "term Dozen: integer, 0..12" in hover["contents"]["value"], hover)
 hover = numbers_hover("Share) -> Share")
 check("hover on an f64 term shows its range", "term Share: f64, 0.0..1.0" in hover["contents"]["value"], hover)
-hover = numbers_hover("big, 0..12")
-check("hover on big explains the type", "A whole number of any size" in hover["contents"]["value"], hover)
+hover = numbers_hover("Length: real")
+check("hover on a term with a tolerance shows it", "term Length: real, 0.0..200.0, within 0.01" in hover["contents"]["value"], hover)
+hover = numbers_hover("integer, 0..12")
+check("hover on integer explains the type", "Integer of any size" in hover["contents"]["value"], hover)
 hover = numbers_hover("f64, 0.0..1.0")
 check("hover on f64 explains the type", "double precision" in hover["contents"]["value"], hover)
-hover = numbers_hover("to_big(12) + b")
-check("hover on to_big explains it", "to_big(n: int) -> big" in hover["contents"]["value"], hover)
-hover = numbers_hover("to_f32((to_f64(a)")
-check("hover on to_f32 shows both forms",
-      "to_f32(n: int) -> f32" in hover["contents"]["value"] and "to_f32(d: f64) -> f32" in hover["contents"]["value"], hover)
-hover = numbers_hover("f32_from_bits(bits_of(x) + 1)")
-check("hover on f32_from_bits explains it", "f32_from_bits(n: int) -> f32" in hover["contents"]["value"], hover)
+hover = numbers_hover("u8, 0..127")
+check("hover on a sized type explains it", "must still fit" in hover["contents"]["value"], hover)
+hover = numbers_hover("div among")
+check("hover on div explains it", "rounds down" in hover["contents"]["value"], hover)
+hover = numbers_hover("within 0.001 of")
+check("hover on within explains it", "within" in hover["contents"]["value"] and "of" in hover["contents"]["value"], hover)
+hover = numbers_hover("f32((f64(a)")
+check("hover on f32 shows both forms",
+      "f32(x: number) -> f32" in hover["contents"]["value"] and "f32(t: text) -> f32" in hover["contents"]["value"], hover)
+hover = numbers_hover("f32_from_bits(bits(x) + 1)")
+check("hover on f32_from_bits explains it", "f32_from_bits(n: integer) -> f32" in hover["contents"]["value"], hover)
 labels = {i["label"] for i in ask("textDocument/completion",
-                                  {"textDocument": {"uri": uri}, "position": position("to_big(12) + b", numbers_spec)})}
-check("completion offers the number types and their functions",
-      {"big", "f64", "to_big", "big_of", "to_int", "fits_int", "to_f64", "f32_from_bits", "bits_of", "Dozen"} <= labels, labels)
-diags = change(numbers_spec.replace("a * to_big(12) + b", "a * 12 + b"))
-check("a big mixed with an int is reported",
-      len(diags) == 1 and "cannot combine big and int; convert the int with to_big" in diags[0]["message"], diags)
-diags = change(numbers_spec.replace("example rest(to_f64(0.25)) = to_f64(0.75)", "example rest(to_f64(0.25)) = to_f64(0.5)"))
+                                  {"textDocument": {"uri": uri}, "position": position("a * 12 + b", numbers_spec)})}
+check("completion offers the number types, the words and the conversions",
+      {"number", "integer", "natural", "real", "i8", "u64", "f32", "f64", "div", "mod", "quot", "rem", "within",
+       "round", "text", "bits", "f32_from_bits", "f64_from_bits", "Dozen"} <= labels, labels)
+check("completion no longer offers the old names",
+      not ({"int", "big", "to_big", "big_of", "to_int", "fits_int", "to_f64", "to_f32", "to_text", "bits_of"} & labels), labels)
+diags = change(numbers_spec.replace("= n div among", "= n / among"))
+check("a quotient that is not whole is not an Integer",
+      len(diags) >= 1 and all("is a Real, where an Integer is needed" in d["message"] for d in diags), diags)
+diags = change(numbers_spec.replace("diagonal(side) within 0.001 of side * 1.4142135", "diagonal(side) == side * 1.4142135"))
+check("a Real compared for equality is reported",
+      len(diags) == 1 and "==" in diags[0]["message"] and "within" in diags[0]["message"], diags)
+diags = change(numbers_spec.replace("example rest(0.25) = 0.75", "example rest(0.25) = 0.5"))
 check("a wrong f64 example is reported",
       len(diags) == 1 and "the example says 0.5, the requirement gives 0.75" in diags[0]["message"], diags)
+diags = change(numbers_spec.replace("example diagonal(1) = 1.41", "example diagonal(1) = 1.43"))
+check("an example outside the tolerance is reported",
+      len(diags) == 1 and "the example says 1.43" in diags[0]["message"], diags)
+diags = change(numbers_spec.replace("term Length: real, 0..200, within 0.01", "term Length: real, 0..200"))
+check("an example on a Real with no tolerance cannot pass",
+      len(diags) == 1 and "cannot pass" in diags[0]["message"], diags)
 
 diags = change("# Notes\n\nJust prose, no spec blocks.\n")
 check("a Markdown file with no spec is left alone", diags == [], diags)

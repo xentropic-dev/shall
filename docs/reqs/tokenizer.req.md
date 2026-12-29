@@ -38,11 +38,11 @@ last. Lines and columns can be worked out from these.
 
 ```spec
 term Token:
-  | Name(text, int, int)
-  | Int(int, int, int)
-  | Float(f32, int, int)
-  | Text(text, int, int)
-  | Symbol(text, int, int)
+  | Name(text, integer, integer)
+  | Int(integer, integer, integer)
+  | Float(f32, integer, integer)
+  | Text(text, integer, integer)
+  | Symbol(text, integer, integer)
 ```
 
 Tokenizing either succeeds with a list of tokens, or fails with the
@@ -52,7 +52,7 @@ characters before the place it happened.
 ```spec
 term Problem: Unexpected | Unclosed | Escape | IntTooLarge | FloatTooLarge
 
-term Lexed: Tokens(list of Token) | Failed(list of Token, Problem, int)
+term Lexed: Tokens(list of Token) | Failed(list of Token, Problem, integer)
 
 requirement tokens(source: Source) -> Lexed
   = tokens_from(source, 0)
@@ -67,9 +67,9 @@ at some place. A place is a `Position`: the number of characters
 before it.
 
 ```spec
-term Position: int, 0..64
+term Position: integer, 0..64
 
-term Step: Skipped(int) | Took(Token) | Stuck(Problem, int)
+term Step: Skipped(integer) | Took(Token) | Stuck(Problem, integer)
 ```
 
 The tokens from a place are the token the next step takes, if it takes
@@ -97,8 +97,8 @@ define step(source: Source, at: Position) -> Step
   = if space_at(source, at) then Skipped(at + 1)
     else if comment_at(source, at) then Skipped(comment_end(source, at))
     else if name_start_at(source, at) then name(source, at)
-    else if digit_at(source, at) then number(source, at)
-    else if char_at(source, at) == "\"" then text(source, at + 1, at, "")
+    else if digit_at(source, at) then numeral(source, at)
+    else if char_at(source, at) == "\"" then quoted(source, at + 1, at, "")
     else symbol(source, at)
 ```
 
@@ -124,7 +124,7 @@ define two_at(source: Source, at: Position) -> text
 define comment_at(source: Source, at: Position) -> bool
   = two_at(source, at) == "--"
 
-define comment_end(source: Source, at: Position) -> int
+define comment_end(source: Source, at: Position) -> integer
   = if at >= len(source) or char_at(source, at) == "\n" then at
     else comment_end(source, at + 1)
 ```
@@ -160,7 +160,7 @@ define digit_at(source: Source, at: Position) -> bool
 define name_start_at(source: Source, at: Position) -> bool
   = at < len(source) and starts_name(char_at(source, at))
 
-define name_end(source: Source, at: Position) -> int
+define name_end(source: Source, at: Position) -> integer
   = if name_start_at(source, at) or digit_at(source, at)
     then name_end(source, at + 1)
     else at
@@ -196,10 +196,10 @@ The value of a number is said further down, by `int_value` and
 digit. Running into a name is looked for first.
 
 ```spec
-define digits_end(source: Source, at: Position) -> int
+define digits_end(source: Source, at: Position) -> integer
   = if digit_at(source, at) then digits_end(source, at + 1) else at
 
-define number(source: Source, at: Position) -> Step
+define numeral(source: Source, at: Position) -> Step
   where digit_at(source, at)
   = let dot = digits_end(source, at) in
     let is_float = dot < len(source)
@@ -253,14 +253,14 @@ define escaped(source: Source, at: Position) -> Meaning
       else if c == "t" then Means("\t")
       else MeansNothing
 
-define text(source: Source, at: Position, opened: Position, so_far: text) -> Step
+define quoted(source: Source, at: Position, opened: Position, so_far: text) -> Step
   = if at >= len(source) or char_at(source, at) == "\n" then Stuck(Unclosed, opened)
     else let c = char_at(source, at) in
       if c == "\"" then Took(Text(so_far, opened, at + 1))
-      else if c != "\\" then text(source, at + 1, opened, so_far ++ c)
+      else if c != "\\" then quoted(source, at + 1, opened, so_far ++ c)
       else
         let Means(meant) = escaped(source, at + 1) else Stuck(Escape, at) in
-        text(source, at + 2, opened, so_far ++ meant)
+        quoted(source, at + 2, opened, so_far ++ meant)
 ```
 
 ```spec
@@ -317,7 +317,7 @@ Whatever the source, each token starts at or after the end of the one
 before it, and is at least one character long.
 
 ```spec
-define token_start(token: Token) -> int
+define token_start(token: Token) -> integer
   = match token
       | Name(spelling, start, stop) -> start
       | Int(value, start, stop)     -> start
@@ -325,7 +325,7 @@ define token_start(token: Token) -> int
       | Text(value, start, stop)    -> start
       | Symbol(spelling, start, stop) -> start
 
-define token_end(token: Token) -> int
+define token_end(token: Token) -> integer
   = match token
       | Name(spelling, start, stop) -> stop
       | Int(value, start, stop)     -> stop
@@ -338,7 +338,7 @@ define read(lexed: Lexed) -> list of Token
       | Tokens(found) -> found
       | Failed(found, problem, place) -> found
 
-define in_order(found: list of Token, from: Position, after: int) -> bool
+define in_order(found: list of Token, from: Position, after: integer) -> bool
   = from >= len(found)
     or (token_start(at(found, from)) >= after
         and token_end(at(found, from)) > token_start(at(found, from))
@@ -358,7 +358,7 @@ float is a `FloatDigits`.
 term Digits:      text, 1..25 chars of "1234567890"
 term FloatDigits: text, 1..45 chars of "1234567890"
 
-term IntResult:   IntValue(int) | IntOverflow
+term IntResult:   IntValue(integer) | IntOverflow
 term FloatResult: FloatValue(f32) | FloatOverflow
 ```
 
@@ -372,18 +372,18 @@ the sum only if it would.
 
 ```spec
 term Digit: text, 1..1 chars of "0123456789"
-term SoFar: int, 0..9223372036854775807
+term SoFar: integer, 0..9223372036854775807
 
-define digit_value(digit: Digit) -> int
+define digit_value(digit: Digit) -> integer
   = code(digit) - code("0")
 
 -- The value so far times ten plus the next digit is more than the
--- largest int exactly when the value so far is more than the largest
--- int less the digit, divided by ten and rounded down.
+-- largest integer exactly when the value so far is more than the largest
+-- integer less the digit, divided by ten and rounded down.
 define read_from(digits: Digits, place: Position, so_far: SoFar) -> IntResult
   = if place >= len(digits) then IntValue(so_far)
     else let next = digit_value(char_at(digits, place)) in
-      if so_far > (9223372036854775807 - next) / 10 then IntOverflow
+      if so_far > (9223372036854775807 - next) quot 10 then IntOverflow
       else read_from(digits, place + 1, so_far * 10 + next)
 
 requirement int_value(digits: Digits) -> IntResult

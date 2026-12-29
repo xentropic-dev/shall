@@ -8,8 +8,7 @@ use crate::doc::Doc;
 use crate::eval::{Interp, Stop};
 use crate::gen::Rng;
 use crate::{
-    analyze, answers, bindings, constant, example_args, inputs, inputs_for, none_met, outcome, show_call, sweep, Analysis,
-    Outcome, Verdict,
+    analyze, answers, bindings, example_holds, inputs, inputs_for, none_met, show_call, sweep, Analysis, Verdict,
 };
 use std::time::Duration;
 use serde_json::{json, Value as Json};
@@ -141,21 +140,7 @@ fn run_checks(text: &str, doc: &Doc, model: &Model, out: &mut Vec<Json>) {
     let mut rng = Rng::new(SEED);
 
     for ex in &model.examples {
-        let req = &model.reqs[ex.req];
-        let verdict = (|| {
-            let args = example_args(&it, ex)?;
-            let call = show_call(req, &args);
-            let want = match &ex.expect {
-                Expect::Rejected => Outcome::Rejected,
-                Expect::Value(e) => Outcome::Value(constant(&it, e)?),
-            };
-            let got = outcome(&it, req, &args).map_err(|why| format!("{call} cannot be computed: {why}"))?;
-            if want.agrees(&got) {
-                Ok(())
-            } else {
-                Err(format!("{call}: the example says {want}, the requirement gives {got}"))
-            }
-        })();
+        let verdict = example_holds(&it, model, ex);
         if let Err(why) = verdict {
             out.push(diagnostic(text, ex.line, ERROR, why));
         }
@@ -215,56 +200,67 @@ fn diagnostics(open: &Open) -> Vec<Json> {
 
 fn builtin_help(name: &str) -> Option<(&'static str, &'static str)> {
     Some(match name {
-        "floor" => ("floor(x: f32) -> int", "The largest whole number not above `x`, which may also be an f64."),
-        "ceil" => ("ceil(x: f32) -> int", "The smallest whole number not below `x`, which may also be an f64."),
-        "trunc" => (
-            "trunc(x: f32) -> int",
-            "`x` with its fraction dropped, rounding toward zero. `x` may also be an f64.",
+        "floor" => ("floor(x: number) -> integer", "The Integer at or below `x`, of whatever size it takes. Of an Integer, that Integer."),
+        "ceil" => ("ceil(x: number) -> integer", "The Integer at or above `x`, of whatever size it takes. Of an Integer, that Integer."),
+        "trunc" => ("trunc(x: number) -> integer", "The Integer toward zero from `x`: its fraction is dropped. Of an Integer, that Integer."),
+        "round" => ("round(x: number) -> integer", "The Integer nearest to `x`, a half going away from zero. Of an Integer, that Integer."),
+        "text" => (
+            "text(n: number) -> text",
+            "A number as text. An Integer is its digits. A Real is the fewest digits that read back as the same Real at its own precision, with no exponent and a digit on each side of the point.",
         ),
-        "to_f32" => (
-            "to_f32(n: int) -> f32\nto_f32(d: f64) -> f32",
-            "The f32 nearest to an int or an f64, ties to even. An error in the spec for an f64 too large to have one; ask `fits_f32` first.",
+        "integer" => (
+            "integer(t: text) -> integer",
+            "The type of an Integer of any size, exact. Called on a text, it reads the Integer written there: digits, with at most a minus sign in front. Anything else is an error in the spec.",
         ),
-        "to_text" => ("to_text(n: int) -> text\nto_text(n: big) -> text", "`n` written in decimal."),
-        "min" => ("min(a, b)", "The smaller of two ints, two bigs, two f32s or two f64s."),
-        "max" => ("max(a, b)", "The larger of two ints, two bigs, two f32s or two f64s."),
-        "abs" => ("abs(x)", "The distance of an int, a big, an f32 or an f64 from zero."),
-        "sqrt" => ("sqrt(x: f32) -> f32\nsqrt(x: f64) -> f64", "The square root, correctly rounded."),
-        "len" => ("len(x) -> int", "The number of characters in a text (not bytes), or of items in a list."),
-        "at" => ("at(xs: list, i: int)", "Item `i` of a list, counting from zero."),
-        "char_at" => ("char_at(s: text, i: int) -> text", "Character `i` of `s`, counting from zero."),
+        "real" => (
+            "real(t: text) -> real",
+            "The type of a Real whose precision is not stated; it is worked out in 64 bits. Called on a text, it reads the Real nearest to what is written there: digits, or digits, a point and digits, with at most a minus sign in front.",
+        ),
+        "number" => ("number", "The type of any number: an Integer or a Real, whichever the value turns out to be."),
+        "natural" => ("natural", "The type of an Integer that is not below zero, of any size."),
+        "f32" => (
+            "f32(x: number) -> f32\nf32(t: text) -> f32",
+            "The type of a Real in 32 bits, IEEE 754 single precision. Called on a number, it gives the nearest number of 32 bits, in one rounding. Called on a text, it reads the nearest to what is written there, in one step. An error in the spec when that would be too large to hold.",
+        ),
+        "f64" => (
+            "f64(x: number) -> f64\nf64(t: text) -> f64",
+            "The type of a Real in 64 bits, IEEE 754 double precision. Called on a number, it gives the nearest number of 64 bits, in one rounding. Called on a text, it reads the nearest to what is written there.",
+        ),
+        "i8" | "i16" | "i32" | "i64" => (
+            "i8(n) -> i8\ni16(n) -> i16\ni32(n) -> i32\ni64(n) -> i64",
+            "The types of an Integer held in 8, 16, 32 or 64 bits with a sign. Arithmetic in one must still fit it. Called on an Integer, the name gives it as that type, and it is an error in the spec when it does not fit.",
+        ),
+        "u8" | "u16" | "u32" | "u64" => (
+            "u8(n) -> u8\nu16(n) -> u16\nu32(n) -> u32\nu64(n) -> u64",
+            "The types of an Integer held in 8, 16, 32 or 64 bits without a sign, so never below zero. Arithmetic in one must still fit it. Called on an Integer, the name gives it as that type, and it is an error in the spec when it does not fit.",
+        ),
+        "min" => ("min(a, b)", "The smaller of two numbers, in the type where the two meet."),
+        "max" => ("max(a, b)", "The larger of two numbers, in the type where the two meet."),
+        "abs" => ("abs(x)", "The size of a number: its distance from zero, in the type it was given."),
+        "sqrt" => ("sqrt(x: real) -> real", "The square root, correctly rounded, at the precision of `x`. An Integer becomes the Real equal to it."),
+        "len" => ("len(x) -> integer", "The number of characters in a text (not bytes), or of items in a list."),
+        "at" => ("at(xs: list, i: integer)", "Item `i` of a list, counting from zero."),
+        "char_at" => ("char_at(s: text, i: integer) -> text", "Character `i` of `s`, counting from zero."),
         "slice" => (
-            "slice(x, from: int, to: int)",
+            "slice(x, from: integer, to: integer)",
             "The characters of a text, or the items of a list, from position `from` up to but not including `to`, counting from zero.",
         ),
         "starts_with" => ("starts_with(s: text, prefix: text) -> bool", "Whether `s` begins with `prefix`."),
         "ends_with" => ("ends_with(s: text, suffix: text) -> bool", "Whether `s` ends with `suffix`."),
         "contains" => ("contains(s: text, part: text) -> bool", "Whether `part` appears in `s`."),
-        "code" => ("code(c: text) -> int", "The Unicode number of the one character in `c`."),
-        "char" => ("char(n: int) -> text", "The character whose Unicode number is `n`."),
-        "f32_of" => ("f32_of(digits: text) -> f32", "The f32 nearest to a decimal written in digits, ties to even."),
-        "fits_f32" => (
-            "fits_f32(digits: text) -> bool\nfits_f32(d: f64) -> bool",
-            "Whether a decimal written in digits, or an f64, is small enough to have a nearest f32.",
+        "code" => ("code(c: text) -> integer", "The Unicode number of the one character in `c`."),
+        "char" => ("char(n: integer) -> text", "The character whose Unicode number is `n`."),
+        "bits" => (
+            "bits(x: f32) -> integer\nbits(x: f64) -> integer",
+            "The 32 bits of an f32 or the 64 bits of an f64, read as one Integer, sign bit highest. A plain real states no precision, so it has no bits to give.",
         ),
         "f32_from_bits" => (
-            "f32_from_bits(n: int) -> f32",
-            "The f32 whose 32 bits, sign bit highest, are the number `n` from 0 to 4294967295. An error in the spec for bits that are an infinity or not a number.",
+            "f32_from_bits(n: integer) -> f32",
+            "The f32 whose 32 bits, sign bit highest, are the Integer `n` from 0 to 4294967295. An error in the spec for bits that are an infinity or not a number.",
         ),
-        "bits_of" => ("bits_of(x: f32) -> int", "The 32 bits of `x` as one number from 0 to 4294967295."),
-        "to_big" => ("to_big(n: int) -> big", "The big equal to an int."),
-        "big_of" => (
-            "big_of(digits: text) -> big",
-            "The big written out in a text of digits. Anything but the digits 0 to 9 is an error in the spec.",
-        ),
-        "to_int" => (
-            "to_int(n: big) -> int",
-            "The int equal to a big. An error in the spec for a big no int can hold; ask `fits_int` first.",
-        ),
-        "fits_int" => ("fits_int(n: big) -> bool", "Whether a big is small enough to be an int."),
-        "to_f64" => (
-            "to_f64(x: f32) -> f64\nto_f64(n: int) -> f64",
-            "The f64 equal to an f32, or nearest to an int, ties to even.",
+        "f64_from_bits" => (
+            "f64_from_bits(n: integer) -> f64",
+            "The f64 whose 64 bits, sign bit highest, are the Integer `n` from 0 to 18446744073709551615. An error in the spec for bits that are an infinity or not a number.",
         ),
         _ => return None,
     })
@@ -282,7 +278,7 @@ fn keyword_help(word: &str) -> Option<(&'static str, &'static str)> {
     Some(match word {
         "match" => (
             "match VALUE | PATTERN -> RESULT | PATTERN | PATTERN -> RESULT | else -> RESULT",
-            "Takes a value of a term with cases apart. A pattern is a case holding names, `_`, ints, texts, true, false or more cases. The first that fits is taken.",
+            "Takes a value of a term with cases apart. A pattern is a case holding names, `_`, Integers, texts, true, false or more cases. The first that fits is taken.",
         ),
         "let" => (
             "let NAME = VALUE in BODY\nlet PATTERN = VALUE else OTHERWISE in BODY",
@@ -297,13 +293,17 @@ fn keyword_help(word: &str) -> Option<(&'static str, &'static str)> {
             "A copy of a value with some of its named fields changed. Every new value is worked out from the value as it was.",
         ),
         "_" => ("_", "In a pattern: fits any value and names nothing."),
-        "big" => (
-            "term NAME: big\nterm NAME: big, LO..HI",
-            "A whole number of any size. Its arithmetic is that of an int, without the overflow. It is made with `to_big` or `big_of`, never mixed with an int, and the ends of its range are written as ints.",
+        "div" | "mod" => (
+            "A div B\nA mod B",
+            "Division of Integers that rounds down: -7 div 2 is -4 and -7 mod 2 is 1. What is left over takes the sign of B. `/` gives the true quotient instead.",
         ),
-        "f64" => (
-            "term NAME: f64\nterm NAME: f64, LO..HI",
-            "IEEE 754 double precision. It is made with `to_f64`, never mixed with an f32 or an int, and the ends of its range are written as f32s, with decimal points.",
+        "quot" | "rem" => (
+            "A quot B\nA rem B",
+            "Division of Integers that rounds toward zero: -7 quot 2 is -3 and -7 rem 2 is -1. What is left over takes the sign of A.",
+        ),
+        "within" => (
+            "A within AMOUNT of B\nA within PERCENT% of B\nterm NAME: real, LO..HI, within AMOUNT",
+            "How close is close enough. Between two numbers it holds when they are no further apart than the amount, or than that share of the size of B. On a term for a real or a number it is the tolerance an answer is matched to.",
         ),
         _ => return None,
     })
@@ -386,7 +386,8 @@ fn completion(open: &Open, row: usize, column: usize) -> Json {
     let mut items = open.names.clone();
     for word in [
         "term", "requirement", "define", "property", "example", "list", "of", "items", "for", "all", "if", "then", "else", "let", "in", "match", "where", "with", "and", "or",
-        "not", "implies", "is", "rejected", "true", "false", "chars", "int", "f32", "big", "f64", "text", "bool",
+        "not", "implies", "is", "rejected", "true", "false", "chars", "text", "bool", "div", "mod", "quot", "rem", "within",
+        "number", "integer", "natural", "real", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64",
     ] {
         items.push(json!({ "label": word, "kind": KEYWORD }));
     }

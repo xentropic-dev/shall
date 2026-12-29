@@ -4,7 +4,7 @@ Terms
 
 term Force: f32, 0.0..100.0
 term Name:  text, 1..20 chars
-term Level: int, -5..5
+term Level: integer, -5..5
 term Flag: bool
 
 --------------------------------------------------------------------------------

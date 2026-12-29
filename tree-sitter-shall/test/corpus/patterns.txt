@@ -69,7 +69,7 @@ define h(e: Expr) -> Expr
 A let that takes a case apart
 ================================================================================
 
-define h(s: Shape) -> int
+define h(s: Shape) -> integer
   = let Box(side) = s else 0 in
     let Dot = s else side in
     let Two(l, _) = both in side

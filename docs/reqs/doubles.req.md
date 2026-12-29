@@ -7,28 +7,37 @@ software should have got: whether a sum of two f32s can be held at all,
 or which f32 lies nearest to an answer worked out more exactly.
 
 An f64 is IEEE 754 double precision. It keeps 53 binary digits and
-reaches far beyond any f32. It is a base type, written f64:
+reaches far beyond any f32. It is a sized type for a Real, written f64:
 
 ```
 define mean(a: f32, b: f32) -> f32
-  = to_f32((to_f64(a) + to_f64(b)) / to_f64(2))
+  = f32((f64(a) + f64(b)) / 2)
 ```
 
-The arithmetic is that of an f32, in the wider format. An f64 is never
-mixed with an f32 or an int, and no number written in a spec is an f64:
-`1.5` is an f32, as it always was. An f64 is made from an f32 or from an
-int, and turned back into an f32 where one is wanted:
+The arithmetic is that of an f32, in the wider format. A number is made
+into an f64, and an f64 into an f32 again, with the name of the type:
 
 ```
-to_f64(x)        the f64 equal to an f32, or nearest to an int
-to_f32(d)        the f32 nearest to an f64, a fault when there is none
-fits_f32(d)      whether there is one
+f64(x)     the f64 equal to an f32, or nearest to an Integer or a Real
+f32(d)     the f32 nearest to an f64, a fault when that would be too large
 ```
 
-This file gives a small spec that uses f64s and a question to put to it,
-and says what the answer is. Everything from the source text to the
-answer is the tool's real code: the tokenizer, the parser, the checker
-and the evaluator.
+No function asks whether an f64 has a nearest f32, because a comparison
+can. It has one exactly when its size is below
+340282356779733661637539395458142568448. That is 2^128 less 2^103,
+halfway from the largest f32 to the 2^128 that would follow it, and an
+f64 is equal to it.
+
+A number written beside an f64 is an f64 when an f64 holds it, so the 2
+above is one. An f32 may be used as an f64 without being made into one.
+An f64 beside an Integer or a plain Real is a Real, and the numbers file
+says how any two types meet. This file is about what f64 arithmetic
+gives.
+
+It gives a small spec that uses f64s and a question to put to it, and
+says what the answer is. Everything from the source text to the answer
+is the tool's real code: the tokenizer, the parser, the checker and the
+evaluator.
 
 ## A spec as a tree
 
@@ -36,7 +45,7 @@ Every spec here is one requirement, with its result type and its body
 left open:
 
 ```
-requirement f(i: int, j: int, g: f32, h: f32) -> RESULT
+requirement f(i: i64, j: i64, g: f32, h: f32) -> RESULT
   = BODY
 ```
 
@@ -44,7 +53,7 @@ An `Expr` is an expression that gives an f64. It starts from the four
 arguments and from small numbers written out, each made into an f64.
 
 ```spec
-term Small: int, 0..20
+term Small: integer, 0..20
 
 term Unary:  Negated | Size | Root | Through
 
@@ -62,7 +71,7 @@ term Expr:
 
 term Comparison: Equal | Unequal | Less | AtMost | More | AtLeast
 
-term Rounding: Floor | Ceil | Trunc
+term Rounding: Floor | Ceil | Trunc | Round
 
 term Body:
   | GiveDouble(Expr)
@@ -72,12 +81,17 @@ term Body:
   | GiveCompared(Comparison, Expr, Expr)
 ```
 
-`Whole` is an int written out and `Half` is that number and a half,
-written as an f32. `Size`, `Root`, `Least` and `Most` are `abs`, `sqrt`,
-`min` and `max`. `Through` turns its f64 into an f32 and back.
-`GiveSingle` asks for the f32 nearest to its f64, `GiveFits` whether
-there is one, `GiveWhole` for a whole number next to it, and
-`GiveCompared` how two f64s stand to each other.
+`Whole` is an Integer written out and `Half` is that number and a half,
+written with a point. Each is handed to the name f64, and takes that
+type on in one step from its digits. An f64 holds every one of them
+exactly. `Size`, `Root`, `Least` and `Most` are `abs`, `sqrt`, `min` and
+`max`. `Through` turns its f64 into an f32 and back. `GiveSingle` asks
+for the f32 nearest to its f64, `GiveFits` whether there is one,
+`GiveWhole` for an Integer next to it, and `GiveCompared` how two f64s
+stand to each other.
+
+`GiveFits` is the comparison: whether the size of the f64 is below 2^128
+less 2^103.
 
 Each stands for a fixed piece of source, which `double_source` spells
 out. An operator and its two sides are always in parentheses, and so is
@@ -89,7 +103,7 @@ define unary_text(u: Unary, inner: text) -> text
       | Negated -> "(-" ++ inner ++ ")"
       | Size    -> "abs(" ++ inner ++ ")"
       | Root    -> "sqrt(" ++ inner ++ ")"
-      | Through -> "to_f64(to_f32(" ++ inner ++ "))"
+      | Through -> "f64(f32(" ++ inner ++ "))"
 
 define binary_text(o: Binary, left: text, right: text) -> text
   = match o
@@ -102,12 +116,12 @@ define binary_text(o: Binary, left: text, right: text) -> text
 
 define expr_text(e: Expr) -> text
   = match e
-      | I            -> "to_f64(i)"
-      | J            -> "to_f64(j)"
-      | G            -> "to_f64(g)"
-      | H            -> "to_f64(h)"
-      | Whole(v)     -> "to_f64(" ++ to_text(v) ++ ")"
-      | Half(v)      -> "to_f64(" ++ to_text(v) ++ ".5)"
+      | I            -> "f64(i)"
+      | J            -> "f64(j)"
+      | G            -> "f64(g)"
+      | H            -> "f64(h)"
+      | Whole(v)     -> "f64(" ++ text(v) ++ ")"
+      | Half(v)      -> "f64(" ++ text(v) ++ ".5)"
       | One(u, a)    -> unary_text(u, expr_text(a))
       | Two(o, a, b) -> binary_text(o, expr_text(a), expr_text(b))
 
@@ -125,60 +139,64 @@ define rounding_text(r: Rounding) -> text
       | Floor -> "floor"
       | Ceil  -> "ceil"
       | Trunc -> "trunc"
+      | Round -> "round"
 
 define result_type(body: Body) -> text
   = match body
       | GiveDouble(_)         -> "f64"
       | GiveSingle(_)         -> "f32"
       | GiveFits(_)           -> "bool"
-      | GiveWhole(_, _)       -> "int"
+      | GiveWhole(_, _)       -> "integer"
       | GiveCompared(_, _, _) -> "bool"
 
 define body_text(body: Body) -> text
   = match body
       | GiveDouble(a)         -> expr_text(a)
-      | GiveSingle(a)         -> "to_f32(" ++ expr_text(a) ++ ")"
-      | GiveFits(a)           -> "fits_f32(" ++ expr_text(a) ++ ")"
+      | GiveSingle(a)         -> "f32(" ++ expr_text(a) ++ ")"
+      | GiveFits(a)           -> "abs(" ++ expr_text(a) ++ ") < f64(340282356779733661637539395458142568448)"
       | GiveWhole(r, a)       -> rounding_text(r) ++ "(" ++ expr_text(a) ++ ")"
       | GiveCompared(c, a, b) -> expr_text(a) ++ " " ++ comparison_text(c) ++ " " ++ expr_text(b)
 
 requirement double_source(body: Body) -> text
-  = "requirement f(i: int, j: int, g: f32, h: f32) -> " ++ result_type(body) ++ "\n"
+  = "requirement f(i: i64, j: i64, g: f32, h: f32) -> " ++ result_type(body) ++ "\n"
     ++ "  = " ++ body_text(body) ++ "\n"
 ```
 
 ```spec
 example double_source(GiveDouble(Two(Plus, I, G)))
-  = "requirement f(i: int, j: int, g: f32, h: f32) -> f64\n  = (to_f64(i) + to_f64(g))\n"
+  = "requirement f(i: i64, j: i64, g: f32, h: f32) -> f64\n  = (f64(i) + f64(g))\n"
 
 example double_source(GiveDouble(Two(Over, Two(Times, J, H), Two(Minus, Whole(3), Half(0)))))
-  = "requirement f(i: int, j: int, g: f32, h: f32) -> f64\n  = ((to_f64(j) * to_f64(h)) / (to_f64(3) - to_f64(0.5)))\n"
+  = "requirement f(i: i64, j: i64, g: f32, h: f32) -> f64\n  = ((f64(j) * f64(h)) / (f64(3) - f64(0.5)))\n"
 
 example double_source(GiveDouble(One(Negated, One(Negated, One(Size, One(Root, G))))))
-  = "requirement f(i: int, j: int, g: f32, h: f32) -> f64\n  = (-(-abs(sqrt(to_f64(g)))))\n"
+  = "requirement f(i: i64, j: i64, g: f32, h: f32) -> f64\n  = (-(-abs(sqrt(f64(g)))))\n"
 
 example double_source(GiveDouble(Two(Least, I, Two(Most, G, One(Through, Half(20))))))
-  = "requirement f(i: int, j: int, g: f32, h: f32) -> f64\n  = min(to_f64(i), max(to_f64(g), to_f64(to_f32(to_f64(20.5)))))\n"
+  = "requirement f(i: i64, j: i64, g: f32, h: f32) -> f64\n  = min(f64(i), max(f64(g), f64(f32(f64(20.5)))))\n"
 
 example double_source(GiveSingle(Two(Plus, G, H)))
-  = "requirement f(i: int, j: int, g: f32, h: f32) -> f32\n  = to_f32((to_f64(g) + to_f64(h)))\n"
+  = "requirement f(i: i64, j: i64, g: f32, h: f32) -> f32\n  = f32((f64(g) + f64(h)))\n"
 
 example double_source(GiveFits(Two(Times, G, H)))
-  = "requirement f(i: int, j: int, g: f32, h: f32) -> bool\n  = fits_f32((to_f64(g) * to_f64(h)))\n"
+  = "requirement f(i: i64, j: i64, g: f32, h: f32) -> bool\n  = abs((f64(g) * f64(h))) < f64(340282356779733661637539395458142568448)\n"
 
 example double_source(GiveWhole(Floor, Two(Over, I, Whole(7))))
-  = "requirement f(i: int, j: int, g: f32, h: f32) -> int\n  = floor((to_f64(i) / to_f64(7)))\n"
+  = "requirement f(i: i64, j: i64, g: f32, h: f32) -> integer\n  = floor((f64(i) / f64(7)))\n"
 
 example double_source(GiveWhole(Trunc, One(Negated, G)))
-  = "requirement f(i: int, j: int, g: f32, h: f32) -> int\n  = trunc((-to_f64(g)))\n"
+  = "requirement f(i: i64, j: i64, g: f32, h: f32) -> integer\n  = trunc((-f64(g)))\n"
+
+example double_source(GiveWhole(Round, Half(2)))
+  = "requirement f(i: i64, j: i64, g: f32, h: f32) -> integer\n  = round(f64(2.5))\n"
 
 example double_source(GiveCompared(AtMost, I, One(Root, J)))
-  = "requirement f(i: int, j: int, g: f32, h: f32) -> bool\n  = to_f64(i) <= sqrt(to_f64(j))\n"
+  = "requirement f(i: i64, j: i64, g: f32, h: f32) -> bool\n  = f64(i) <= sqrt(f64(j))\n"
 ```
 
 ## The answer to a question
 
-A question is f asked with two ints and two f32s. Each f32 is given
+A question is f asked with two i64s and two f32s. Each f32 is given
 here by the three parts of its 32 bits: whether its sign bit is set,
 the eight bits that follow as a number from 0 to 254, and the last 23
 bits as a number. The tool makes the f32 with those bits and hands it
@@ -187,31 +205,33 @@ no f32 in a spec ever is.
 
 The tool is given the source that `double_source` gives for the body,
 and asked for f of those four. Every such spec is sound and every
-argument satisfies its type, so the answer is either a value or a fault.
+argument belongs to its type, so the answer is either a value or a
+fault.
 
 An f64 in an answer is given by its 64 bits, as two numbers: the first
 32 bits and the last 32. An f32 in an answer is given by its 32 bits as
 one number. So answers are compared bit for bit, and a zero with its
-sign bit set is told from one without.
+sign bit set is told from one without. An Integer in an answer is given
+as it is, whatever its size.
 
 ```spec
-term Any: int, -9223372036854775807..9223372036854775807
+term Any: i64
 
-term Field:    int, 0..254
-term Fraction: int, 0..8388607
+term Field:    integer, 0..254
+term Fraction: integer, 0..8388607
 
 term Single: Parts(negative: bool, exponent: Field, fraction: Fraction)
 
-term Value: Double(high: int, low: int) | Float(bits: int) | Number(int) | Truth(bool)
+term Value: Double(high: integer, low: integer) | Float(bits: integer) | Number(integer) | Truth(bool)
 
 term Outcome: Fault | Gives(Value)
 ```
 
 The rules:
 
-- An f64 is a sign, and a size that is zero or a whole number below
-  2^53 times a power of two. The power is no lower than -1074, and the
-  size is less than 2^1024. Zero has a sign too.
+- An f64 is a sign, and a size that is zero or an Integer below 2^53
+  times a power of two. The power is no lower than -1074, and the size
+  is less than 2^1024. Zero has a sign too.
 - Each of `+`, `-`, `*`, `/` and `sqrt` gives the f64 nearest to the
   exact answer. When two are equally near, it gives the one whose last
   binary digit is zero. Each operation is rounded on its own.
@@ -231,42 +251,53 @@ The rules:
   smaller, or strictly larger. Of two zeros they give the first.
 - An f32 made into an f64 is the same number, sign and all. Every f32
   has one.
-- An int made into an f64 is the nearest f64, ties going to the one
-  whose last binary digit is zero. Every int from -2^53 to 2^53 is its
-  own f64.
+- An i64 made into an f64 is the nearest f64, ties going to the one
+  whose last binary digit is zero. Every Integer from -2^53 to 2^53 is
+  its own f64.
+- A number written out and handed to the name f64 is the f64 nearest to
+  what was written. Those written here are small Integers and small
+  Integers and a half, and an f64 is equal to each.
 - The f32 nearest to an f64 is found the same way: 24 binary digits, a
   power no lower than -149, ties to the even one. When that would be
-  2^128 or more there is none, and asking for it is a fault. Asking
-  whether there is one never is.
-- `floor`, `ceil` and `trunc` give the whole number at or below, at or
-  above, and at or toward zero. It is a fault when that is not an int:
-  below -2^63, or 2^63 and above.
+  2^128 or more there is none, and asking for it is a fault.
+- Asking whether there is one is a comparison of two f64s, and never a
+  fault. There is one exactly when the size is below 2^128 less 2^103.
+- `floor`, `ceil` and `trunc` give the Integer at or below, at or above,
+  and at or toward zero. `round` gives the nearest Integer, and a number
+  halfway between two goes to the one further from zero.
+- The Integer those four give is of any size. It does not have to fit
+  in 64 bits, so rounding an f64 is never a fault: the floor of 2^1000
+  is 2^1000, with every digit.
 - A fault anywhere in an expression is a fault of the whole.
 
 ### A number and its nearest
 
-The definitions below work every answer out exactly, in ints. An `Exact`
-stands for an f64: its sign, and its size as a whole number m times two
-to the power e. The same size can be written more than one way, as 3
-times 2^1 and 6 times 2^0, and it makes no difference which.
+The definitions below work every answer out exactly, in Integers. They
+keep each Integer within 62 binary digits, as the terms `Count` and
+`Shift` say, so that every step can be followed in 64-bit arithmetic.
+Only the Integers that the four rounding words give are longer.
 
-`length` is how many binary digits a whole number has.
+An `Exact` stands for an f64: its sign, and its size as an Integer m
+times two to the power e. The same size can be written more than one
+way, as 3 times 2^1 and 6 times 2^0, and it makes no difference which.
+
+`length` is how many binary digits an Integer has.
 
 ```spec
-term Count:       int, 0..4611686018427387903
-term Significand: int, 0..9007199254740991
-term Scale:       int, -1100..1100
-term Shift:       int, 0..62
+term Count:       integer, 0..4611686018427387903
+term Significand: integer, 0..9007199254740991
+term Scale:       integer, -1100..1100
+term Shift:       integer, 0..62
 
 term Exact: Num(negative: bool, m: Significand, e: Scale)
 
 term Found: Is(Exact) | Fails
 
-define two_to(k: Shift) -> int
+define two_to(k: Shift) -> integer
   = if k == 0 then 1 else 2 * two_to(k - 1)
 
-define length(m: Count) -> int
-  = if m == 0 then 0 else 1 + length(m / 2)
+define length(m: Count) -> integer
+  = if m == 0 then 0 else 1 + length(m quot 2)
 ```
 
 A format keeps so many binary digits, has a lowest power of two, and
@@ -275,17 +306,17 @@ stops below a highest.
 ```spec
 term Format: Wide | Narrow
 
-define digits_kept(f: Format) -> int
+define digits_kept(f: Format) -> integer
   = match f
       | Wide   -> 53
       | Narrow -> 24
 
-define lowest(f: Format) -> int
+define lowest(f: Format) -> integer
   = match f
       | Wide   -> -1074
       | Narrow -> -149
 
-define highest(f: Format) -> int
+define highest(f: Format) -> integer
   = match f
       | Wide   -> 1024
       | Narrow -> 128
@@ -306,46 +337,50 @@ more than half.
 ```spec
 -- A size that needs no more rounding. Rounding up may have made
 -- m one digit too long, as 111 becomes 1000; then it is halved.
-define settled(f: Format, negative: bool, m: Count, e: int) -> Found
+define settled(f: Format, negative: bool, m: Count, e: integer) -> Found
   where e >= lowest(f) and (length(m) <= digits_kept(f) or m == two_to(digits_kept(f)))
   = if m == 0 then Is(Num(negative, 0, 0))
     else if length(m) + e > highest(f) then Fails
-    else if length(m) > digits_kept(f) then Is(Num(negative, m / 2, e + 1))
+    else if length(m) > digits_kept(f) then Is(Num(negative, m quot 2, e + 1))
     else Is(Num(negative, m, e))
 
-define nearest(f: Format, negative: bool, m: Count, e: int, more: bool) -> Found
+define nearest(f: Format, negative: bool, m: Count, e: integer, more: bool) -> Found
   where not more or length(m) > digits_kept(f)
   = let drop = max(length(m) - digits_kept(f), lowest(f) - e) in
     if drop <= 0 then settled(f, negative, m, e)
     else if drop > length(m) then Is(Num(negative, 0, 0))
-    else let kept = m / two_to(drop) in
-         let dropped = m % two_to(drop) in
+    else let kept = m quot two_to(drop) in
+         let dropped = m rem two_to(drop) in
          let half = two_to(drop - 1) in
-         if dropped > half or (dropped == half and (more or kept % 2 == 1))
+         if dropped > half or (dropped == half and (more or kept rem 2 == 1))
          then settled(f, negative, kept + 1, e + drop)
          else settled(f, negative, kept, e + drop)
 ```
 
-### Made from an f32 or an int
+### Made from an f32 or an i64
 
 The last 23 bits of an f32 are the low digits of its size, and the eight
 before them say which power of two it is times. When those eight are
 zero the power is the lowest there is. Otherwise the size has one more
 digit in front, the 2^23.
 
-An int is its own size, times two to the power nothing. One of 60 binary
+An i64 is its own size, times two to the power nothing. One of 60 binary
 digits or more is cut down by two digits first, so that it stays in
-reach, and `more` says whether anything was cut.
+reach, and `more` says whether anything was cut. The cut is toward zero.
+
+A small Integer written out is its own size too, and short enough to
+need no rounding. A small Integer and a half is twice that and one,
+times two to the power -1.
 
 ```spec
 define widened(x: Single) -> Exact
   = if x.exponent == 0 then Num(x.negative, x.fraction, if x.fraction == 0 then 0 else -149)
     else Num(x.negative, x.fraction + 8388608, x.exponent - 150)
 
-define from_int(n: int) -> Found
+define from_sized(n: Any) -> Found
   = if -1152921504606846976 < n and n < 1152921504606846976
     then nearest(Wide, n < 0, abs(n), 0, false)
-    else nearest(Wide, n < 0, abs(n / 4), 2, n % 4 != 0)
+    else nearest(Wide, n < 0, abs(n quot 4), 2, n rem 4 != 0)
 ```
 
 ### Sums
@@ -373,8 +408,8 @@ define total(a: Exact, b: Exact) -> Found
     else let room = min(a.e - b.e, 61 - length(a.m)) in
          let cut = a.e - b.e - room in
          let high = a.m * two_to(room) in
-         let low = if cut > 53 then 0 else b.m / two_to(cut) in
-         let lost = cut > 53 or b.m % two_to(cut) != 0 in
+         let low = if cut > 53 then 0 else b.m quot two_to(cut) in
+         let lost = cut > 53 or b.m rem two_to(cut) != 0 in
          if a.negative == b.negative then nearest(Wide, a.negative, high + low, b.e + cut, lost)
          else if lost then nearest(Wide, a.negative, high - low - 1, b.e + cut, true)
          else if high == low then Is(Num(false, 0, 0))
@@ -384,9 +419,9 @@ define total(a: Exact, b: Exact) -> Found
 
 ### Products
 
-The product of two sizes is the product of the two whole numbers, times
-two to the sum of the two powers. When the whole numbers are short
-enough, an int holds their product.
+The product of two sizes is the product of the two Integers, times two
+to the sum of the two powers. When the two are short enough, their
+product is within reach as it is.
 
 When they are not, each is cut in two at its 27th digit, as a long
 multiplication on paper cuts each number into digits. The four small
@@ -398,19 +433,19 @@ of the rest was not zero.
 ```spec
 define long_product(a: Exact, b: Exact) -> Found
   where length(a.m) + length(b.m) > 61
-  = let a_high = a.m / 134217728 in
-    let a_low = a.m % 134217728 in
-    let b_high = b.m / 134217728 in
-    let b_low = b.m % 134217728 in
+  = let a_high = a.m quot 134217728 in
+    let a_low = a.m rem 134217728 in
+    let b_high = b.m quot 134217728 in
+    let b_low = b.m rem 134217728 in
     let middle = a_high * b_low + a_low * b_high in
-    let low = middle % 134217728 * 134217728 + a_low * b_low in
-    let high = a_high * b_high + middle / 134217728 + low / 18014398509481984 in
-    let under = low % 18014398509481984 in
+    let low = middle rem 134217728 * 134217728 + a_low * b_low in
+    let high = a_high * b_high + middle quot 134217728 + low quot 18014398509481984 in
+    let under = low rem 18014398509481984 in
     let cut = length(high) - 7 in
     nearest(Wide, a.negative != b.negative,
-            high * two_to(54 - cut) + under / two_to(cut),
+            high * two_to(54 - cut) + under quot two_to(cut),
             a.e + b.e + cut,
-            under % two_to(cut) != 0)
+            under rem two_to(cut) != 0)
 
 define product(a: Exact, b: Exact) -> Found
   = if a.m == 0 or b.m == 0 then Is(Num(a.negative != b.negative, 0, 0))
@@ -429,7 +464,7 @@ which gives the next digit. After 55 digits there are more than enough,
 and `more` says whether anything is still left over.
 
 ```spec
-define quotient_from(negative: bool, sofar: Count, left: Significand, by: Significand, e: int) -> Found
+define quotient_from(negative: bool, sofar: Count, left: Significand, by: Significand, e: integer) -> Found
   where left < by and (sofar > 0 or left > 0)
   = if length(sofar) >= 55 then nearest(Wide, negative, sofar, e, left != 0)
     else if 2 * left >= by then quotient_from(negative, 2 * sofar + 1, 2 * left - by, by, e - 1)
@@ -438,7 +473,7 @@ define quotient_from(negative: bool, sofar: Count, left: Significand, by: Signif
 define quotient(a: Exact, b: Exact) -> Found
   = if b.m == 0 then Fails
     else if a.m == 0 then Is(Num(a.negative != b.negative, 0, 0))
-    else quotient_from(a.negative != b.negative, a.m / b.m, a.m % b.m, b.m, a.e - b.e)
+    else quotient_from(a.negative != b.negative, a.m quot b.m, a.m rem b.m, b.m, a.e - b.e)
 ```
 
 ### Square roots
@@ -447,19 +482,19 @@ The square root of m times two to an even power is the square root of m
 times two to half that power, so an odd power is first made even by
 doubling m.
 
-`whole_root` is the largest whole number whose square is not more than
-its argument. Further digits are found one at a time. With `sofar` the
+`whole_root` is the largest Integer whose square is not more than its
+argument. Further digits are found one at a time. With `sofar` the
 root so far and `short` what its square falls short by, the root of four
 times as much is twice `sofar`, or one more than that if the square of
 one more still fits.
 
 ```spec
-define whole_root(n: Count) -> int
+define whole_root(n: Count) -> integer
   = if n < 2 then n
-    else let low = 2 * whole_root(n / 4) in
+    else let low = 2 * whole_root(n quot 4) in
          if (low + 1) * (low + 1) <= n then low + 1 else low
 
-define root_from(sofar: Count, short: Count, e: int) -> Found
+define root_from(sofar: Count, short: Count, e: integer) -> Found
   where sofar > 0 and short <= 2 * sofar
   = if length(sofar) >= 55 then nearest(Wide, false, sofar, e, short != 0)
     else if 4 * short >= 4 * sofar + 1 then root_from(2 * sofar + 1, 4 * short - 4 * sofar - 1, e - 1)
@@ -468,9 +503,9 @@ define root_from(sofar: Count, short: Count, e: int) -> Found
 define square_root(a: Exact) -> Found
   = if a.m == 0 then Is(a)
     else if a.negative then Fails
-    else let m = if a.e % 2 == 0 then a.m else 2 * a.m in
-         let e = if a.e % 2 == 0 then a.e else a.e - 1 in
-         root_from(whole_root(m), m - whole_root(m) * whole_root(m), e / 2)
+    else let m = if a.e rem 2 == 0 then a.m else 2 * a.m in
+         let e = if a.e rem 2 == 0 then a.e else a.e - 1 in
+         root_from(whole_root(m), m - whole_root(m) * whole_root(m), e quot 2)
 ```
 
 ### Order
@@ -479,10 +514,10 @@ Zero is above every number below zero and below every number above it,
 whichever sign bit it has. Of two sizes that are not zero, the one whose
 first digit stands for the lower power is the smaller. When both first
 digits stand for the same power, the sizes are written to the same
-length and compared as whole numbers.
+length and compared as Integers.
 
 ```spec
-define side(d: Exact) -> int
+define side(d: Exact) -> integer
   = if d.m == 0 then 0 else if d.negative then -1 else 1
 
 define smaller_size(a: Exact, b: Exact) -> bool
@@ -497,35 +532,42 @@ define below(a: Exact, b: Exact) -> bool
     else smaller_size(b, a)
 ```
 
-### Whole numbers
+### Integers
 
-A size times two to a power that is not below zero is a whole number
-already. It is an int when it has at most 63 binary digits, and
--2^63 is one more int.
+A size times two to a power that is not below zero is an Integer
+already, however long. `raised` writes it out, and this is the one place
+where an Integer here passes 62 binary digits.
 
 For a power below zero, the low digits of m are the part after the
 point. `trunc` drops them. `floor` goes one further from zero when
 there was such a part and the number is below zero, and `ceil` when
-there was and it is above.
+there was and it is above. `round` goes one further from zero when the
+part is a half or more.
+
+A power below -62 leaves nothing in front of the point, and less than
+a half after it.
 
 ```spec
-term WholeFound: WholeIs(int) | WholeFails
+term Rise: integer, 0..1100
 
-define signed(negative: bool, size: int) -> int
+define raised(m: integer, k: Rise) -> integer
+  = if k == 0 then m
+    else if k >= 60 then raised(m * 1152921504606846976, k - 60)
+    else raised(2 * m, k - 1)
+
+define signed(negative: bool, size: integer) -> integer
   = if negative then -size else size
 
-define whole_part(r: Rounding, d: Exact) -> WholeFound
-  = if d.m == 0 then WholeIs(0)
-    else if d.e >= 0 then
-      (if length(d.m) + d.e <= 63 then WholeIs(signed(d.negative, d.m * two_to(d.e)))
-       else if d.negative and length(d.m) + d.e == 64 and d.m == two_to(length(d.m) - 1)
-       then WholeIs(-9223372036854775807 - 1)
-       else WholeFails)
-    else let whole = if d.e < -62 then 0 else d.m / two_to(-d.e) in
-         let part = d.e < -62 or d.m % two_to(-d.e) != 0 in
-         if r == Floor and d.negative and part then WholeIs(-whole - 1)
-         else if r == Ceil and not d.negative and part then WholeIs(whole + 1)
-         else WholeIs(signed(d.negative, whole))
+define whole_part(r: Rounding, d: Exact) -> integer
+  = if d.m == 0 then 0
+    else if d.e >= 0 then signed(d.negative, raised(d.m, d.e))
+    else let whole = if d.e < -62 then 0 else d.m quot two_to(-d.e) in
+         let part = d.e < -62 or d.m rem two_to(-d.e) != 0 in
+         let half = d.e >= -62 and 2 * (d.m rem two_to(-d.e)) >= two_to(-d.e) in
+         if r == Floor and d.negative and part then -whole - 1
+         else if r == Ceil and not d.negative and part then whole + 1
+         else if r == Round and half then signed(d.negative, whole + 1)
+         else signed(d.negative, whole)
 ```
 
 ### Bits
@@ -548,7 +590,7 @@ define double_bits(d: Exact) -> Value
     let digits = if d.m == 0 then 0
                  else if first < -1022 then d.m * two_to(d.e + 1074)
                  else d.m * two_to(53 - length(d.m)) - 4503599627370496 in
-    Double(sign + field * 1048576 + digits / 4294967296, digits % 4294967296)
+    Double(sign + field * 1048576 + digits quot 4294967296, digits rem 4294967296)
 
 define single_bits(d: Exact) -> Value
   where d.e >= -149 and length(d.m) <= 24 and length(d.m) + d.e <= 128
@@ -567,7 +609,7 @@ operator are both worked out, the left one first, and a fault in either
 is a fault of the whole.
 
 ```spec
-term Asked: Question(i: int, j: int, g: Single, h: Single)
+term Asked: Question(i: Any, j: Any, g: Single, h: Single)
 
 define narrowed(d: Exact) -> Found
   = nearest(Narrow, d.negative, d.m, d.e, false)
@@ -590,11 +632,11 @@ define two(o: Binary, a: Exact, b: Exact) -> Found
 
 define worth(e: Expr, q: Asked) -> Found
   = match e
-      | I            -> from_int(q.i)
-      | J            -> from_int(q.j)
+      | I            -> from_sized(q.i)
+      | J            -> from_sized(q.j)
       | G            -> Is(widened(q.g))
       | H            -> Is(widened(q.h))
-      | Whole(v)     -> from_int(v)
+      | Whole(v)     -> Is(Num(false, v, 0))
       | Half(v)      -> Is(Num(false, 2 * v + 1, -1))
       | One(u, a)    -> let Is(x) = worth(a, q) else Fails in
                         one(u, x)
@@ -621,8 +663,7 @@ define answer(body: Body, q: Asked) -> Outcome
       | GiveFits(a)     -> let Is(x) = worth(a, q) else Fault in
                            Gives(Truth(narrowed(x) != Fails))
       | GiveWhole(r, a) -> let Is(x) = worth(a, q) else Fault in
-                           let WholeIs(n) = whole_part(r, x) else Fault in
-                           Gives(Number(n))
+                           Gives(Number(whole_part(r, x)))
       | GiveCompared(c, a, b)
           -> let Is(x) = worth(a, q) else Fault in
              let Is(y) = worth(b, q) else Fault in
@@ -648,10 +689,11 @@ Some f32s by their parts:
 2^128 - 2^104, the largest    Parts(false, 254, 8388607)
 ```
 
-From an int. 3 is `Double(1074266112, 0)`. Every int up to 2^53, which is
-9007199254740992, is its own f64. Past it only every second int is, then
-every fourth, and one in between goes to the nearer; one exactly half
-way goes to the even one. The largest int becomes 2^63.
+From an i64. 3 is `Double(1074266112, 0)`. Every Integer up to 2^53,
+which is 9007199254740992, is its own f64. Past it only every second one
+is, then every fourth, and one in between goes to the nearer; one
+exactly half way goes to the even one. The largest i64 becomes 2^63, and
+the smallest is -2^63 already.
 
 | body | i | j | g | h | result |
 |---|---|---|---|---|---|
@@ -671,6 +713,8 @@ way goes to the even one. The largest int becomes 2^63.
 | GiveDouble(I) | 4611686018427389440 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Double(1137704960, 2)) |
 | GiveDouble(I) | 9223372036854775807 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Double(1138753536, 0)) |
 | GiveDouble(I) | -9223372036854775807 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Double(3286237184, 0)) |
+| GiveDouble(I) | -9223372036854775808 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Double(3286237184, 0)) |
+| GiveDouble(J) | 0 | -9223372036854775808 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Double(3286237184, 0)) |
 
 From an f32: one, one and a half, a tenth as an f32 holds it, the two
 zeros, the largest f32, the smallest above zero, and a number and a half
@@ -818,7 +862,7 @@ even one, 16777216, which is `Float(1266679808)`; 16777219 goes up to
 little less does too, and a little more goes up. The last row is rounded
 twice as well: 2^60 + 2^36 + 1 is first the f64
 2^60 + 2^36, and that is half way between two f32s and goes down to
-2^60, though the int itself was nearer the f32 above.
+2^60, though the i64 itself was nearer the f32 above.
 
 | body | i | j | g | h | result |
 |---|---|---|---|---|---|
@@ -874,8 +918,9 @@ Anything less has one, the largest.
 | GiveDouble(One(Through, G)) | 0 | 0 | Parts(false, 123, 5033165) | Parts(false, 0, 0) | Gives(Double(1069128089, 2684354560)) |
 | GiveFits(I) | 9223372036854775807 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Truth(true)) |
 
-Whole numbers: of 2.5, of minus 2.5, of 7 over 2, of numbers that are
-whole already, and of the smallest f32 either side of zero.
+The Integer next to an f64: of 2.5, of minus 2.5, of 7 over 2, of
+numbers with nothing after the point, and of the smallest f32 either
+side of zero.
 
 | body | i | j | g | h | result |
 |---|---|---|---|---|---|
@@ -898,20 +943,52 @@ whole already, and of the smallest f32 either side of zero.
 | GiveWhole(Ceil, Two(Over, Whole(1), Whole(3))) | 0 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Number(1)) |
 | GiveWhole(Floor, Two(Minus, I, Half(0))) | 4503599627370496 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Number(4503599627370495)) |
 
-A whole number that is not an int is a fault. Here g is 2^62, then 2^63,
-then the f32 just below 2^63. The largest int is 2^63 as an f64, and so
-is not an int any more.
+The nearest Integer. A half goes away from zero, either side of it. A
+third goes to zero and two thirds to one. In the sixth row g is 2^-54,
+and a half less that is the largest f64 below a half: it goes to zero,
+though adding a half to it and rounding down would give one. 2^52 less a
+half is the largest f64 that is not an Integer, and goes up to 2^52.
+
+| body | i | j | g | h | result |
+|---|---|---|---|---|---|
+| GiveWhole(Round, Half(2)) | 0 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Number(3)) |
+| GiveWhole(Round, One(Negated, Half(2))) | 0 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Number(-3)) |
+| GiveWhole(Round, Half(0)) | 0 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Number(1)) |
+| GiveWhole(Round, One(Negated, Half(0))) | 0 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Number(-1)) |
+| GiveWhole(Round, Half(3)) | 0 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Number(4)) |
+| GiveWhole(Round, Two(Minus, Half(0), G)) | 0 | 0 | Parts(false, 73, 0) | Parts(false, 0, 0) | Gives(Number(0)) |
+| GiveWhole(Round, Two(Over, Whole(1), Whole(3))) | 0 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Number(0)) |
+| GiveWhole(Round, Two(Over, Whole(2), Whole(3))) | 0 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Number(1)) |
+| GiveWhole(Round, Two(Over, Whole(7), Whole(3))) | 0 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Number(2)) |
+| GiveWhole(Round, I) | -7 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Number(-7)) |
+| GiveWhole(Round, G) | 0 | 0 | Parts(true, 0, 1) | Parts(false, 0, 0) | Gives(Number(0)) |
+| GiveWhole(Round, G) | 0 | 0 | Parts(true, 0, 0) | Parts(false, 0, 0) | Gives(Number(0)) |
+| GiveWhole(Round, Two(Minus, I, Half(0))) | 4503599627370496 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Number(4503599627370496)) |
+| GiveWhole(Round, Two(Minus, Half(0), I)) | 4503599627370496 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Number(-4503599627370496)) |
+
+The Integer is of any size, so none of these is a fault. Here g is
+2^62, then 2^63, then the f32 just below 2^63, then the f32 just past
+-2^63. The largest i64 is 2^63 as an f64, which no i64 is. -2^63 is the
+smallest i64, and half less than it is -2^63 again as an f64. The
+largest f32 is an Integer of 39 digits, and 2^508 one of 153. Only a
+fault inside is a fault.
 
 | body | i | j | g | h | result |
 |---|---|---|---|---|---|
 | GiveWhole(Floor, G) | 0 | 0 | Parts(false, 189, 0) | Parts(false, 0, 0) | Gives(Number(4611686018427387904)) |
-| GiveWhole(Floor, G) | 0 | 0 | Parts(false, 190, 0) | Parts(false, 0, 0) | Fault |
+| GiveWhole(Floor, G) | 0 | 0 | Parts(false, 190, 0) | Parts(false, 0, 0) | Gives(Number(9223372036854775808)) |
 | GiveWhole(Ceil, G) | 0 | 0 | Parts(false, 189, 8388607) | Parts(false, 0, 0) | Gives(Number(9223371487098961920)) |
-| GiveWhole(Trunc, G) | 0 | 0 | Parts(true, 190, 1) | Parts(false, 0, 0) | Fault |
-| GiveWhole(Trunc, I) | 9223372036854775807 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Fault |
+| GiveWhole(Trunc, G) | 0 | 0 | Parts(true, 190, 1) | Parts(false, 0, 0) | Gives(Number(-9223373136366403584)) |
+| GiveWhole(Trunc, I) | 9223372036854775807 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Number(9223372036854775808)) |
 | GiveWhole(Trunc, I) | 9223372036854775295 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Number(9223372036854774784)) |
-| GiveWhole(Floor, G) | 0 | 0 | Parts(false, 254, 8388607) | Parts(false, 0, 0) | Fault |
-| GiveWhole(Ceil, Two(Times, Two(Times, G, G), Two(Times, G, G))) | 0 | 0 | Parts(false, 254, 0) | Parts(false, 0, 0) | Fault |
+| GiveWhole(Floor, I) | -9223372036854775807 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Number(-9223372036854775808)) |
+| GiveWhole(Floor, I) | -9223372036854775808 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Number(-9223372036854775808)) |
+| GiveWhole(Trunc, G) | 0 | 0 | Parts(true, 190, 0) | Parts(false, 0, 0) | Gives(Number(-9223372036854775808)) |
+| GiveWhole(Ceil, Two(Minus, G, Half(0))) | 0 | 0 | Parts(true, 190, 0) | Parts(false, 0, 0) | Gives(Number(-9223372036854775808)) |
+| GiveWhole(Floor, G) | 0 | 0 | Parts(false, 254, 8388607) | Parts(false, 0, 0) | Gives(Number(340282346638528859811704183484516925440)) |
+| GiveWhole(Round, One(Negated, G)) | 0 | 0 | Parts(false, 254, 8388607) | Parts(false, 0, 0) | Gives(Number(-340282346638528859811704183484516925440)) |
+| GiveWhole(Ceil, Two(Times, Two(Times, G, G), Two(Times, G, G))) | 0 | 0 | Parts(false, 254, 0) | Parts(false, 0, 0) | Gives(Number(837987995621412318723376562387865382967460363787024586107722590232610251879596686050117143635431464230626991136655378178359617675746660621652103062880256)) |
+| GiveWhole(Round, One(Root, I)) | -4 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Fault |
 
 Two f64s compared. A third as an f64 is a little less than a third as
 an f32. 2^53 and 2^53 + 1 are the same f64. The two zeros are equal.
@@ -936,43 +1013,49 @@ an f32. 2^53 and 2^53 + 1 are the same f64. The two zeros are equal.
 | GiveCompared(More, Two(Times, G, G), Two(Times, H, H)) | 0 | 0 | Parts(false, 0, 1) | Parts(true, 0, 1) | Gives(Truth(false)) |
 | GiveCompared(Equal, Two(Plus, Two(Over, Whole(1), Whole(10)), Two(Over, Whole(2), Whole(10))), Two(Over, Whole(3), Whole(10))) | 0 | 0 | Parts(false, 0, 0) | Parts(false, 0, 0) | Gives(Truth(false)) |
 
-
-The smallest int is -2^63, and it is an f64 as well. It cannot be written
-out in a spec, so it is written here as one less than the int before it.
-
-```spec
-example double_outcome(GiveWhole(Floor, I), -9223372036854775807, 0, Parts(false, 0, 0), Parts(false, 0, 0))
-  = Gives(Number(-9223372036854775807 - 1))
-
-example double_outcome(GiveWhole(Trunc, G), 0, 0, Parts(true, 190, 0), Parts(false, 0, 0))
-  = Gives(Number(-9223372036854775807 - 1))
-
-example double_outcome(GiveWhole(Ceil, Two(Minus, G, Half(0))), 0, 0, Parts(true, 190, 0), Parts(false, 0, 0))
-  = Gives(Number(-9223372036854775807 - 1))
-```
-
 ## What always holds
 
 An f32 made into an f64 and back is the f32 it was, bit for bit.
 
 ```spec
-define bits_of_parts(x: Single) -> int
+define bits_of_parts(x: Single) -> integer
   = (if x.negative then 2147483648 else 0) + x.exponent * 8388608 + x.fraction
 
 property for all g: Single:
   double_outcome(GiveSingle(G), 0, 0, g, g) == Gives(Float(bits_of_parts(g)))
 ```
 
-An int from -2^53 to 2^53 made into an f64 is that whole number, so all
-three ways of asking for a whole number give it back.
+An Integer from -2^53 to 2^53 made into an f64 is that Integer, so all
+four ways of asking for an Integer give it back.
 
 ```spec
-term Held: int, -9007199254740992..9007199254740992
+term Held: i64, -9007199254740992..9007199254740992
 
 property for all i: Held:
   double_outcome(GiveWhole(Floor, I), i, 0, Parts(false, 0, 0), Parts(false, 0, 0)) == Gives(Number(i))
   and double_outcome(GiveWhole(Ceil, I), i, 0, Parts(false, 0, 0), Parts(false, 0, 0)) == Gives(Number(i))
   and double_outcome(GiveWhole(Trunc, I), i, 0, Parts(false, 0, 0), Parts(false, 0, 0)) == Gives(Number(i))
+  and double_outcome(GiveWhole(Round, I), i, 0, Parts(false, 0, 0), Parts(false, 0, 0)) == Gives(Number(i))
+```
+
+Rounding an f64 that came from an i64 and an f32 is never a fault,
+whatever the two are. The Integer at or below is never above the Integer
+at or above, the two are at most one apart, and the other two lie
+between them.
+
+```spec
+define whole_of(r: Rounding, i: Any, g: Single) -> integer
+  = match double_outcome(GiveWhole(r, Two(Plus, I, G)), i, 0, g, g)
+      | Gives(Number(n)) -> n
+      | else             -> 0
+
+property for all r: Rounding, i: Any, g: Single:
+  double_outcome(GiveWhole(r, Two(Plus, I, G)), i, 0, g, g) != Fault
+
+property for all i: Any, g: Single:
+  whole_of(Floor, i, g) <= whole_of(Trunc, i, g) and whole_of(Trunc, i, g) <= whole_of(Ceil, i, g)
+  and whole_of(Floor, i, g) <= whole_of(Round, i, g) and whole_of(Round, i, g) <= whole_of(Ceil, i, g)
+  and whole_of(Ceil, i, g) - whole_of(Floor, i, g) <= 1
 ```
 
 The order of a sum or of a product does not matter. A number less
@@ -1000,11 +1083,11 @@ property for all g: Single, h: Single:
   == (double_outcome(GiveSingle(Two(Times, G, H)), 0, 0, g, h) == Fault)
 ```
 
-The square root of a whole number squared is that number, as long as the
-square is short enough to be held exactly.
+The square root of an Integer squared is that Integer without its sign,
+as long as the square is short enough to be held exactly.
 
 ```spec
-term Modest: int, -67108864..67108864
+term Modest: i64, -67108864..67108864
 
 property for all i: Modest:
   double_outcome(GiveWhole(Floor, One(Root, Two(Times, I, I))), i, 0, Parts(false, 0, 0), Parts(false, 0, 0))
@@ -1013,152 +1096,201 @@ property for all i: Modest:
 
 ## What the checker accepts
 
-The trees above hold only what is sound. What the checker refuses is
-listed one by one. Each `Trial` is a spec of one or two lines, which
-`double_trial` spells out, and `double_accepted` says whether the
-checker accepts it. The tool is given those lines as a whole spec and
-asked only whether it is one.
+The trees above hold only what is sound. What else the checker accepts,
+and what it refuses, is listed one by one. Each `Trial` is a spec of one
+or two lines, which `double_trial` spells out, and `double_accepted`
+says whether the checker accepts it. The tool is given those lines as a
+whole spec and asked only whether it is one.
 
-The rules:
+The rules are those of the numbers file, said here for an f64:
 
 - The word f64 is a type wherever a type may be written: for a parameter
   and a result, of a definition and of a requirement, for a term, for
   the items of a list and for a value a case carries.
 - `+`, `-`, `*` and `/` take two f64s and give an f64. The comparisons
-  take two f64s and give a bool. A minus sign in front of an f64 gives
-  an f64. `%` is for ints only, as before.
-- An f64 is never mixed with an f32 or an int, in arithmetic or in a
-  comparison, and none of the three will do where another is wanted. A
-  number written in a spec is an int or an f32, never an f64, so `d + 1.5`
-  is refused for an f64 d.
-- The function that makes an f64 takes one int or one f32, and nothing
-  else: not an f64, a text or a bool.
-- `to_f32` takes an f64 as well as an int, and `fits_f32` an f64 as well
-  as a text. `to_f32` still does not take an f32, and `fits_f32` does
-  not take an int or an f32: an int always has a nearest f32.
-- `abs`, `min`, `max` and `sqrt` take f64s as they take f32s, and give
-  an f64. `floor`, `ceil` and `trunc` take an f64 and give an int.
-  `to_text` does not take an f64, as it does not take an f32.
-- A term may be an f64 with a range. The two ends are written as the
-  ends of an f32 range are, with decimal points, and are those f32s
-  exactly. The values of such a term are still f64s.
-- An f64 may not be written in a pattern, as an f32 may not.
-- The name of the new function is taken, like that of every built-in
-  function. A spec may not define its own.
+  take two f64s and give a bool, `==` and `!=` among them. A minus sign
+  in front of an f64 gives an f64. The four words for division that
+  rounds take Integers only, so none takes an f64.
+- The name f64 takes one number of any type: an i64, an Integer, an f32,
+  a Real, or an f64, which it gives back. It takes a text too, as the
+  conversions file says. It does not take a bool, or two values.
+- The name f32 takes an f64, and an f32 as well.
+- An f32 may be used where an f64 is needed, and an f64 where a Real is.
+  Nothing else becomes an f64 by itself: a Real, an Integer and an i64
+  are each refused where an f64 is needed, and an f64 where an f32 is.
+  The name of the type is written.
+- A written number takes on the type f64 when it meets one and an f64
+  holds it: any number written with a point, and an Integer that an f64
+  is equal to. So for an f64 d, `d + 1.5` and `d * 2` are a sum and a
+  product of f64s, and 1.5 or 2 may be given where an f64 is the result.
+  9007199254740993 has no f64 equal to it. It stays an Integer, and is
+  refused as an f64 result.
+- An f64 beside an f32 is an f64. An f64 beside an Integer, of a plain
+  type or a sized one, is a Real, as it is beside a plain Real. The
+  checker accepts it as a Real and refuses it as an f64.
+- An f64 is compared with an f32, with an Integer and with a written
+  number. `==` and `!=` are refused only beside a plain Real.
+- `abs`, `min` and `max` take f64s and give an f64, and so do `min` and
+  `max` of an f64 and an f32. `sqrt` gives an f64 for an f64, an f32 for
+  an f32, and a Real for an Integer.
+- `floor`, `ceil`, `trunc` and `round` take an f64 and give an Integer.
+  It is a plain one, so it is refused as an i64 until that is written.
+  The name of a sized type for an Integer is not written over an f64.
+- The name for text takes an f64.
+- A term may be an f64 with a range. The two ends are written numbers,
+  with a point or without.
+- A written number may not stand in a pattern where the value is an
+  f64, with a point or without.
+- The older function that made an f64 is no longer built in. Using its
+  name is refused like any unknown name, and a spec may define its own.
+  The name of the type is taken: no definition may be called f64.
 
 ```spec
 term Trial:
   | Arithmetic
   | Compared
   | MinusInFront
-  | FromInt
-  | FromFloat
+  | FromSized
+  | FromInteger
+  | FromSingle
+  | FromReal
+  | FromDouble
+  | FromText
   | FromNumbers
-  | FromFloatTerm
-  | BackToFloat
+  | FromSingleTerm
+  | BackToSingle
+  | SingleFromSingle
   | AsksWhetherItFits
-  | OldConversions
   | AbsMinMaxRoot
-  | WholeNumbers
+  | RootOfSingle
+  | Roundings
+  | RoundedToSized
+  | WrittenOut
   | PlainTerm
   | RangedTerm
+  | RangeOfIntegers
   | InRequirement
   | InList
   | InCase
   | NamedInPattern
-  | MixedWithFloat
-  | MixedWithInt
-  | MixedWithNumber
-  | MixedWithWholeNumber
-  | NumberAsDouble
-  | FloatAsDouble
-  | DoubleAsFloat
-  | IntAsDouble
-  | ComparedWithFloat
-  | ComparedWithNumber
-  | EqualToFloat
-  | MinOfDoubleAndFloat
+  | WrittenAsDouble
+  | WrittenIntegerAsDouble
+  | SingleAsDouble
+  | DoubleAsReal
+  | BesideWritten
+  | BesideWrittenInteger
+  | BesideSingle
+  | BesideInteger
+  | BesideSized
+  | ComparedWithSingle
+  | ComparedWithWritten
+  | ComparedWithInteger
+  | EqualToSingle
+  | EqualToInteger
+  | MinOfDoubleAndSingle
+  | OwnOldName
+  | BesideIntegerAsDouble
+  | BesideSizedAsDouble
+  | BesideLongWritten
+  | BesideSingleAsSingle
+  | LongWrittenAsDouble
+  | DoubleAsSingle
+  | SizedAsDouble
+  | IntegerAsDouble
+  | RealAsDouble
+  | RootOfIntegerAsDouble
+  | RootAsSingle
+  | EqualToReal
   | Remainder
-  | MakeFromDouble
-  | MakeFromText
+  | RoundedAsSized
+  | SizedOverDouble
   | MakeFromBool
   | MakeFromTwo
-  | NarrowFromFloat
-  | FitsOfInt
-  | FitsOfFloat
-  | WrittenOut
-  | RangeOfInts
-  | FloatInPattern
-  | IntInPattern
-  | MakeTaken
+  | RealInPattern
+  | IntegerInPattern
+  | OldName
+  | TypeTaken
 
 requirement double_trial(trial: Trial) -> text
   = match trial
-      | Arithmetic           -> "define h(a: f64, b: f64) -> f64 = a + b - a * b / a\n"
-      | Compared             -> "define h(a: f64, b: f64) -> bool = a < b or a <= b or a > b or a >= b or a == b or a != b\n"
-      | MinusInFront         -> "define h(a: f64) -> f64 = -a\n"
-      | FromInt              -> "define h(i: int) -> f64 = to_f64(i)\n"
-      | FromFloat            -> "define h(x: f32) -> f64 = to_f64(x)\n"
-      | FromNumbers          -> "define h() -> f64 = to_f64(1.5) + to_f64(2)\n"
-      | FromFloatTerm        -> "term Force: f32, 0.0..9.0\ndefine h(x: Force) -> f64 = to_f64(x)\n"
-      | BackToFloat          -> "define h(a: f64) -> f32 = to_f32(a) + 1.0\n"
-      | AsksWhetherItFits    -> "define h(a: f64) -> bool = fits_f32(a)\n"
-      | OldConversions       -> "define h(i: int, t: text) -> f32 = if fits_f32(t) then f32_of(t) else to_f32(i)\n"
-      | AbsMinMaxRoot        -> "define h(a: f64, b: f64) -> f64 = abs(min(a, max(a, sqrt(b))))\n"
-      | WholeNumbers         -> "define h(a: f64) -> int = floor(a) + ceil(a) + trunc(a)\n"
-      | PlainTerm            -> "term Ratio: f64\ndefine h(r: Ratio) -> f64 = r * r\n"
-      | RangedTerm           -> "term Ratio: f64, 0.0..1.5\ndefine h(r: Ratio) -> f64 = r + to_f64(1)\n"
-      | InRequirement        -> "requirement h(a: f64) -> f64 = a\n"
-      | InList               -> "define h(l: list of f64) -> f64 = at(l, 0) + at([to_f64(1)], 0)\n"
-      | InCase               -> "term Pair: Both(a: f64, b: f64)\ndefine h(p: Pair) -> f64 = p.a * p.b\n"
-      | NamedInPattern       -> "term Box: Holds(f64)\ndefine h(b: Box) -> f64 = match b | Holds(d) -> d\n"
-      | MixedWithFloat       -> "define h(a: f64, x: f32) -> f64 = a + x\n"
-      | MixedWithInt         -> "define h(a: f64, i: int) -> f64 = a + i\n"
-      | MixedWithNumber      -> "define h(a: f64) -> f64 = a + 1.5\n"
-      | MixedWithWholeNumber -> "define h(a: f64) -> f64 = a * 2\n"
-      | NumberAsDouble       -> "define h() -> f64 = 1.5\n"
-      | FloatAsDouble        -> "define h(x: f32) -> f64 = x\n"
-      | DoubleAsFloat        -> "define h(a: f64) -> f32 = a\n"
-      | IntAsDouble          -> "define h(i: int) -> f64 = i\n"
-      | ComparedWithFloat    -> "define h(a: f64, x: f32) -> bool = a < x\n"
-      | ComparedWithNumber   -> "define h(a: f64) -> bool = a < 0.0\n"
-      | EqualToFloat         -> "define h(a: f64, x: f32) -> bool = a == x\n"
-      | MinOfDoubleAndFloat  -> "define h(a: f64, x: f32) -> f64 = min(a, x)\n"
-      | Remainder            -> "define h(a: f64, b: f64) -> f64 = a % b\n"
-      | MakeFromDouble       -> "define h(a: f64) -> f64 = to_f64(a)\n"
-      | MakeFromText         -> "define h(t: text) -> f64 = to_f64(t)\n"
-      | MakeFromBool         -> "define h(c: bool) -> f64 = to_f64(c)\n"
-      | MakeFromTwo          -> "define h(i: int) -> f64 = to_f64(i, i)\n"
-      | NarrowFromFloat      -> "define h(x: f32) -> f32 = to_f32(x)\n"
-      | FitsOfInt            -> "define h(i: int) -> bool = fits_f32(i)\n"
-      | FitsOfFloat          -> "define h(x: f32) -> bool = fits_f32(x)\n"
-      | WrittenOut           -> "define h(a: f64) -> text = to_text(a)\n"
-      | RangeOfInts          -> "term Ratio: f64, 0..1\ndefine h(r: Ratio) -> f64 = r\n"
-      | FloatInPattern       -> "term Box: Holds(f64)\ndefine h(b: Box) -> int = match b | Holds(1.5) -> 1 | else -> 2\n"
-      | IntInPattern         -> "term Box: Holds(f64)\ndefine h(b: Box) -> int = match b | Holds(1) -> 1 | else -> 2\n"
-      | MakeTaken            -> "define to_f64(i: int) -> int = i\n"
+      | Arithmetic             -> "define h(a: f64, b: f64) -> f64 = a + b - a * b / a\n"
+      | Compared               -> "define h(a: f64, b: f64) -> bool = a < b or a <= b or a > b or a >= b or a == b or a != b\n"
+      | MinusInFront           -> "define h(a: f64) -> f64 = -a\n"
+      | FromSized              -> "define h(i: i64) -> f64 = f64(i)\n"
+      | FromInteger            -> "define h(n: integer) -> f64 = f64(n)\n"
+      | FromSingle             -> "define h(x: f32) -> f64 = f64(x)\n"
+      | FromReal               -> "define h(x: real) -> f64 = f64(x)\n"
+      | FromDouble             -> "define h(a: f64) -> f64 = f64(a)\n"
+      | FromText               -> "define h(t: text) -> f64 = f64(t)\n"
+      | FromNumbers            -> "define h() -> f64 = f64(1.5) + f64(2)\n"
+      | FromSingleTerm         -> "term Force: f32, 0.0..9.0\ndefine h(x: Force) -> f64 = f64(x)\n"
+      | BackToSingle           -> "define h(a: f64) -> f32 = f32(a) + 1.0\n"
+      | SingleFromSingle       -> "define h(x: f32) -> f32 = f32(x)\n"
+      | AsksWhetherItFits      -> "define h(a: f64) -> bool = abs(a) < f64(340282356779733661637539395458142568448)\n"
+      | AbsMinMaxRoot          -> "define h(a: f64, b: f64) -> f64 = abs(min(a, max(a, sqrt(b))))\n"
+      | RootOfSingle           -> "define h(x: f32) -> f32 = sqrt(x)\n"
+      | Roundings              -> "define h(a: f64) -> integer = floor(a) + ceil(a) + trunc(a) + round(a)\n"
+      | RoundedToSized         -> "define h(a: f64) -> i64 = i64(floor(a))\n"
+      | WrittenOut             -> "define h(a: f64) -> text = text(a)\n"
+      | PlainTerm              -> "term Ratio: f64\ndefine h(r: Ratio) -> f64 = r * r\n"
+      | RangedTerm             -> "term Ratio: f64, 0.0..1.5\ndefine h(r: Ratio) -> f64 = r + f64(1)\n"
+      | RangeOfIntegers        -> "term Ratio: f64, 0..1\ndefine h(r: Ratio) -> f64 = r\n"
+      | InRequirement          -> "requirement h(a: f64) -> f64 = a\n"
+      | InList                 -> "define h(l: list of f64) -> f64 = at(l, 0) + at([f64(1)], 0)\n"
+      | InCase                 -> "term Pair: Both(a: f64, b: f64)\ndefine h(p: Pair) -> f64 = p.a * p.b\n"
+      | NamedInPattern         -> "term Box: Holds(f64)\ndefine h(b: Box) -> f64 = match b | Holds(d) -> d\n"
+      | WrittenAsDouble        -> "define h() -> f64 = 1.5\n"
+      | WrittenIntegerAsDouble -> "define h() -> f64 = 2\n"
+      | SingleAsDouble         -> "define h(x: f32) -> f64 = x\n"
+      | DoubleAsReal           -> "define h(a: f64) -> real = a\n"
+      | BesideWritten          -> "define h(a: f64) -> f64 = a + 1.5\n"
+      | BesideWrittenInteger   -> "define h(a: f64) -> f64 = a * 2\n"
+      | BesideSingle           -> "define h(a: f64, x: f32) -> f64 = a + x\n"
+      | BesideInteger          -> "define h(a: f64, n: integer) -> real = a + n\n"
+      | BesideSized            -> "define h(a: f64, i: i64) -> real = a + i\n"
+      | ComparedWithSingle     -> "define h(a: f64, x: f32) -> bool = a < x\n"
+      | ComparedWithWritten    -> "define h(a: f64) -> bool = a < 0.0\n"
+      | ComparedWithInteger    -> "define h(a: f64, n: integer) -> bool = a < n\n"
+      | EqualToSingle          -> "define h(a: f64, x: f32) -> bool = a == x\n"
+      | EqualToInteger         -> "define h(a: f64, n: integer) -> bool = a == n\n"
+      | MinOfDoubleAndSingle   -> "define h(a: f64, x: f32) -> f64 = min(a, x)\n"
+      | OwnOldName             -> "define to_f64(i: i64) -> f64 = f64(i)\ndefine h(i: i64) -> f64 = to_f64(i)\n"
+      | BesideIntegerAsDouble  -> "define h(a: f64, n: integer) -> f64 = a + n\n"
+      | BesideSizedAsDouble    -> "define h(a: f64, i: i64) -> f64 = a + i\n"
+      | BesideLongWritten      -> "define h(a: f64) -> f64 = a + 9007199254740993\n"
+      | BesideSingleAsSingle   -> "define h(a: f64, x: f32) -> f32 = a + x\n"
+      | LongWrittenAsDouble    -> "define h() -> f64 = 9007199254740993\n"
+      | DoubleAsSingle         -> "define h(a: f64) -> f32 = a\n"
+      | SizedAsDouble          -> "define h(i: i64) -> f64 = i\n"
+      | IntegerAsDouble        -> "define h(n: integer) -> f64 = n\n"
+      | RealAsDouble           -> "define h(x: real) -> f64 = x\n"
+      | RootOfIntegerAsDouble  -> "define h(n: integer) -> f64 = sqrt(n)\n"
+      | RootAsSingle           -> "define h(a: f64) -> f32 = sqrt(a)\n"
+      | EqualToReal            -> "define h(a: f64, x: real) -> bool = a == x\n"
+      | Remainder              -> "define h(a: f64, b: f64) -> f64 = a rem b\n"
+      | RoundedAsSized         -> "define h(a: f64) -> i64 = floor(a)\n"
+      | SizedOverDouble        -> "define h(a: f64) -> i64 = i64(a)\n"
+      | MakeFromBool           -> "define h(c: bool) -> f64 = f64(c)\n"
+      | MakeFromTwo            -> "define h(i: i64) -> f64 = f64(i, i)\n"
+      | RealInPattern          -> "term Box: Holds(f64)\ndefine h(b: Box) -> integer = match b | Holds(1.5) -> 1 | else -> 2\n"
+      | IntegerInPattern       -> "term Box: Holds(f64)\ndefine h(b: Box) -> integer = match b | Holds(1) -> 1 | else -> 2\n"
+      | OldName                -> "define h(i: i64) -> f64 = to_f64(i)\n"
+      | TypeTaken              -> "define f64(i: i64) -> i64 = i\n"
 
 requirement double_accepted(trial: Trial) -> bool
   = match trial
-      | Arithmetic        -> true
-      | Compared          -> true
-      | MinusInFront      -> true
-      | FromInt           -> true
-      | FromFloat         -> true
-      | FromNumbers       -> true
-      | FromFloatTerm     -> true
-      | BackToFloat       -> true
-      | AsksWhetherItFits -> true
-      | OldConversions    -> true
-      | AbsMinMaxRoot     -> true
-      | WholeNumbers      -> true
-      | PlainTerm         -> true
-      | RangedTerm        -> true
-      | InRequirement     -> true
-      | InList            -> true
-      | InCase            -> true
-      | NamedInPattern    -> true
-      | else              -> false
+      | Arithmetic | Compared | MinusInFront | FromSized -> true
+      | FromInteger | FromSingle | FromReal | FromDouble -> true
+      | FromText | FromNumbers | FromSingleTerm | BackToSingle -> true
+      | SingleFromSingle | AsksWhetherItFits | AbsMinMaxRoot | RootOfSingle -> true
+      | Roundings | RoundedToSized | WrittenOut | PlainTerm -> true
+      | RangedTerm | RangeOfIntegers | InRequirement | InList -> true
+      | InCase | NamedInPattern | WrittenAsDouble | WrittenIntegerAsDouble -> true
+      | SingleAsDouble | DoubleAsReal | BesideWritten | BesideWrittenInteger -> true
+      | BesideSingle | BesideInteger | BesideSized | ComparedWithSingle -> true
+      | ComparedWithWritten | ComparedWithInteger | EqualToSingle | EqualToInteger -> true
+      | MinOfDoubleAndSingle | OwnOldName -> true
+      | else -> false
 ```
 
 ## Examples: double_accepted
@@ -1166,25 +1298,47 @@ requirement double_accepted(trial: Trial) -> bool
 | trial | result |
 |---|---|
 | Arithmetic | true |
-| FromInt | true |
-| FromFloat | true |
-| BackToFloat | true |
+| FromSized | true |
+| FromInteger | true |
+| FromSingle | true |
+| FromDouble | true |
+| BackToSingle | true |
+| SingleFromSingle | true |
 | AsksWhetherItFits | true |
-| OldConversions | true |
+| Roundings | true |
+| RoundedToSized | true |
+| WrittenOut | true |
 | RangedTerm | true |
+| RangeOfIntegers | true |
 | InRequirement | true |
-| MixedWithFloat | false |
-| MixedWithNumber | false |
-| NumberAsDouble | false |
-| FloatAsDouble | false |
-| ComparedWithNumber | false |
+| WrittenAsDouble | true |
+| SingleAsDouble | true |
+| BesideWritten | true |
+| BesideWrittenInteger | true |
+| BesideSingle | true |
+| BesideInteger | true |
+| ComparedWithWritten | true |
+| EqualToSingle | true |
+| EqualToInteger | true |
+| OwnOldName | true |
+| BesideIntegerAsDouble | false |
+| BesideSizedAsDouble | false |
+| BesideLongWritten | false |
+| BesideSingleAsSingle | false |
+| LongWrittenAsDouble | false |
+| DoubleAsSingle | false |
+| SizedAsDouble | false |
+| RealAsDouble | false |
+| RootOfIntegerAsDouble | false |
+| EqualToReal | false |
 | Remainder | false |
-| MakeFromDouble | false |
-| NarrowFromFloat | false |
-| FitsOfInt | false |
-| RangeOfInts | false |
-| FloatInPattern | false |
-| MakeTaken | false |
+| RoundedAsSized | false |
+| SizedOverDouble | false |
+| MakeFromBool | false |
+| RealInPattern | false |
+| IntegerInPattern | false |
+| OldName | false |
+| TypeTaken | false |
 
 ## Terms, and what implementations are sent
 
@@ -1195,8 +1349,8 @@ term Ratio: f64
 term Share: f64, 0.0..1.0
 ```
 
-The ends of the range are f32s, written as they are for an f32 term. An
-argument outside the range is rejected, as for an f32.
+Each end of the range is the f64 nearest to what was written. An
+argument outside the range is rejected.
 
 An f64 goes to an implementation, and comes back, as its raw 64 bits in
 hex, sixteen digits, in an object with one key, so that no number parser
@@ -1206,21 +1360,39 @@ can alter it:
 {"f64": "0x3ff8000000000000"}
 ```
 
-That is one and a half. An f32 is sent the same way in eight digits, as
-before.
+That is one and a half. An f32 is sent the same way in eight digits.
 
-For an f64, generated inputs are what they are for an f32: the ends of
-the range, whole numbers, numbers and a half, and numbers spread between.
-Some are also the f64 next above or below one of those, which no f32 is.
+An i64 and an Integer are sent as a JSON number when within 2^53 of
+zero, and as their digits in a JSON string otherwise:
+
+```
+42
+"9223372036854775807"
+```
+
+So the two i64s of a question here arrive either way, and the Integer
+that `GiveWhole` answers goes back either way.
+
+For an f64, generated inputs are numbers with nothing after the point,
+those and a half, the ends of the range when there is one, and numbers
+spread between. Some are the f64 next above or below one of those.
+Without a range a few are very large or very small, and both zeros are
+among them.
 
 None of this is checked here. See below.
 
 ## Not checked
 
-- Arithmetic on an f64 that came from nowhere. A spec written in today's
-  Shall cannot hold an f64, so every one here is made from ints and f32s
-  by the operations above. Those reach every part of the range, but not
-  every f64.
+- Arithmetic on an f64 that came from nowhere. Every f64 here is made
+  from i64s, f32s and small written numbers by the operations above.
+  Those reach every part of the range, but not every f64.
+- An f64 beside another type. The numbers file says what an f64 with an
+  f32, an Integer or a Real gives. Here only whether the checker accepts
+  it is asked.
+- A written number that an f64 has to round, such as 0.1. The numbers
+  file asks that.
+- A text read as an f64, and the bits of an f64 as an Integer. The
+  conversions file asks those.
 - That an argument outside the range of an f64 term is rejected, and
   what an f64 looks like on the wire. Nothing in these files checks what
   implementations are sent, for any type.
@@ -1229,22 +1401,24 @@ None of this is checked here. See below.
 - What the checker says when it refuses a spec. Only that it does.
 
 Nothing about rounding is left to trust. The answers above are worked
-out in ints, digit by digit, and share nothing with the processor's own
-arithmetic, which is what the tool uses.
+out in Integers, digit by digit, and share nothing with the processor's
+own arithmetic, which is what the tool uses.
 
 ## Open questions
 
 - [x] What is an f64? IEEE 754 double precision, each operation rounded on its own, to nearest, ties to even. An infinity and not-a-number are faults, as for an f32.
-- [x] How is an f64 written in a spec? It is not. One is made from an int or an f32 with a function. A number with a decimal point stays an f32.
-- [x] May an f64 be mixed with an f32 or an int? No. The other is made into an f64 first.
-- [x] What is the function from an f32 or an int to an f64 called? It is named after the type it gives, as `to_f32` is, and takes either.
-- [x] What turns an f64 back into an f32? `to_f32`, which now takes an f64 as well as an int, and `fits_f32`, which now takes an f64 as well as a text. One asks whether the nearest f32 exists and the other gives it, as the pair for text does.
+- [x] How is an f64 written in a spec? As any number is. A written number takes on the type f64 when it meets one, and the name f64 over a number makes it one.
+- [x] May an f64 be mixed with an f32 or an Integer? Yes. With an f32 the answer is an f64, since an f64 holds every f32. With an Integer it is a Real, and is an f64 again only when that is written.
+- [x] What is the function from an f32 or an Integer to an f64 called? It is the name of the type, as for every sized type.
+- [x] What turns an f64 back into an f32? The name f32. It rounds once, and is a fault when the nearest f32 would be too large.
 - [x] When is there no nearest f32? When rounding to 24 binary digits would give 2^128 or more. Every f64 nearer zero than that has one, and one too small to hold becomes zero.
+- [x] How is it asked whether there is one? With a comparison: the size of the f64 is below 2^128 less 2^103. An f64 is equal to that number, so the comparison is exact.
 - [x] Is a result too small to hold a fault? No. It is rounded, to zero if need be, as for an f32.
-- [x] When is a whole number of an f64 a fault? When it is not an int: below -2^63, or 2^63 and above. An f32 is turned away a little earlier, at nine million million million; an f64 can say exactly where an int ends, so it does.
+- [x] When is rounding an f64 to an Integer a fault? Never. The Integer is of any size. It has to fit in 64 bits only where the name i64 is written over it.
+- [x] Which way does `round` take a half? Away from zero, as the numbers file says.
 - [x] Are the two zeros equal? Yes, in every comparison, as for an f32. They differ in their bits and in the sign of what is divided by them, which is a fault anyway.
 - [x] May a requirement take and give back an f64? Yes. It is a type like any other.
-- [x] May an f64 term have a range? Yes, with its ends written as f32s.
+- [x] May an f64 term have a range? Yes, with its ends written numbers.
 - [x] How does an f64 cross the wire? As `{"f64": "0x"}` followed by sixteen hex digits.
-- [x] How can a spec without f64s say what f64 arithmetic gives? By doing it in ints: a size is a whole number times a power of two, the exact answer is worked out with room to spare, and one definition rounds it.
-- [x] How is an f64 answer compared? By its 64 bits, given as two numbers of 32 bits each, since today's Shall has no way to hold all 64 above zero.
+- [x] How can a spec say what f64 arithmetic gives without using it? By doing it in Integers: a size is an Integer times a power of two, the exact answer is worked out with room to spare, and one definition rounds it.
+- [x] How is an f64 answer compared? By its 64 bits, given as two numbers of 32 bits each: the sign and the power of two are in the first, and the low digits in the second.

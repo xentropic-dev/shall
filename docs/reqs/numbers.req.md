@@ -59,7 +59,7 @@ the first Integer that 32 bits of precision cannot hold. `Huge` is
 neighbours in 32 bits.
 
 ```spec
-term Small:  int, 0..300
+term Small:  integer, 0..300
 term Digits: text, 1..3 chars of "5012"
 
 term Written:
@@ -136,10 +136,10 @@ define kind_text(k: Kind) -> text
 
 define written_text(w: Written) -> text
   = match w
-      | Count(n)       -> to_text(n)
+      | Count(n)       -> text(n)
       | Long           -> "16777217"
       | Huge           -> "9007199254740993"
-      | Fraction(n, d) -> to_text(n) ++ "." ++ d
+      | Fraction(n, d) -> text(n) ++ "." ++ d
       | Midway         -> "1.0000000596046447753906251"
 
 define operator_text(o: Operator) -> text
@@ -242,9 +242,9 @@ Real in 64 bits. A Real of 32 bits is held the same way, as the Real it
 is equal to.
 
 ```spec
-term Val: Int(big) | Flt(f64)
+term Val: Int(integer) | Flt(f64)
 
-define width(k: Kind) -> int
+define width(k: Kind) -> integer
   = match k
       | I8 | U8   -> 8
       | I16 | U16 -> 16
@@ -265,27 +265,31 @@ define is_real(k: Kind) -> bool
 define is_sized(k: Kind) -> bool
   = width(k) > 0 or k == F32 or k == F64
 
-define high(k: Kind) -> big
+define high(k: Kind) -> integer
   = match k
-      | I8   -> to_big(127)
-      | I16  -> to_big(32767)
-      | I32  -> to_big(2147483647)
-      | I64  -> to_big(9223372036854775807)
-      | U8   -> to_big(255)
-      | U16  -> to_big(65535)
-      | U32  -> to_big(4294967295)
-      | U64  -> big_of("18446744073709551615")
-      | else -> to_big(0)
+      | I8   -> 127
+      | I16  -> 32767
+      | I32  -> 2147483647
+      | I64  -> 9223372036854775807
+      | U8   -> 255
+      | U16  -> 65535
+      | U32  -> 4294967295
+      | U64  -> integer("18446744073709551615")
+      | else -> 0
 
-define low(k: Kind) -> big
-  = if width(k) > 0 and signed(k) then -high(k) - to_big(1) else to_big(0)
+define low(k: Kind) -> integer
+  = if width(k) > 0 and signed(k) then -high(k) - 1 else 0
+
+-- Whether the nearest number of 32 bits to a Real is not too large to hold.
+define fits_single(d: f64) -> bool
+  = abs(d) < f64(340282356779733661637539395458142568448)
 
 define admits(k: Kind, v: Val) -> bool
   = match v
       | Int(n) -> if width(k) > 0 then low(k) <= n and n <= high(k)
-                  else if k == Natural then n >= to_big(0)
+                  else if k == Natural then n >= 0
                   else k == Integer or k == Number
-      | Flt(d) -> if k == F32 then fits_f32(d) and to_f64(to_f32(d)) == d
+      | Flt(d) -> if k == F32 then fits_single(d) and f64(f32(d)) == d
                   else k == Real or k == F64 or k == Number
 ```
 
@@ -325,14 +329,14 @@ define is_counted(w: Written) -> bool
       | Count(_) | Long | Huge -> true
       | else                   -> false
 
-define counted(w: Written) -> big
+define counted(w: Written) -> integer
   where is_counted(w)
   = match w
-      | Count(n) -> to_big(n)
-      | Long     -> to_big(16777217)
-      | else     -> to_big(9007199254740993)
+      | Count(n) -> n
+      | Long     -> 16777217
+      | else     -> 9007199254740993
 
-define tens(k: int) -> int
+define tens(k: integer) -> integer
   where 1 <= k and k <= 3
   = if k == 1 then 10 else if k == 2 then 100 else 1000
 
@@ -342,20 +346,20 @@ define tens(k: int) -> int
 define wide(w: Written) -> f64
   where w != Huge
   = match w
-      | Count(n)       -> to_f64(n)
-      | Fraction(n, d) -> to_f64(n * tens(len(d)) + to_int(big_of(d))) / to_f64(tens(len(d)))
-      | Midway         -> to_f64(16777217) / to_f64(16777216)
-      | else           -> to_f64(16777217)
+      | Count(n)       -> f64(n)
+      | Fraction(n, d) -> f64(n * tens(len(d)) + integer(d)) / f64(tens(len(d)))
+      | Midway         -> f64(16777217) / f64(16777216)
+      | else           -> f64(16777217)
 
 -- The number of 32 bits nearest to a written number.
 define narrow(w: Written) -> f64
   where not is_counted(w) or w != Long and w != Huge
   = match w
-      | Count(n)       -> to_f64(n)
-      | Fraction(n, d) -> to_f64(f32_of(to_text(n) ++ "." ++ d))
-      | else           -> to_f64(f32_from_bits(1065353217))
+      | Count(n)       -> f64(n)
+      | Fraction(n, d) -> f64(f32(text(n) ++ "." ++ d))
+      | else           -> f64(f32_from_bits(1065353217))
 
-define signed_whole(n: big, negative: bool) -> big
+define signed_whole(n: integer, negative: bool) -> integer
   = if negative then -n else n
 
 define signed_real(d: f64, negative: bool) -> f64
@@ -391,7 +395,7 @@ a value.
 ```spec
 term Seen:
   | Refuses
-  | Wrote(number: Written, negative: bool)
+  | Wrote(digits: Written, negative: bool)
   | Fails(Kind)
   | Is(Kind, Val)
 
@@ -423,16 +427,16 @@ small that 64 bits could not hold what is made of it. `sane` says so.
 
 ```spec
 define vast() -> f64
-  = let p = to_f64(1152921504606846976) in p * p * p * p * p
+  = let p = f64(1152921504606846976) in p * p * p * p * p
 
-define far() -> big
-  = let p = big_of("18446744073709551616") in p * p * p * p * p
+define far() -> integer
+  = let p = integer("18446744073709551616") in p * p * p * p * p
 
 define sane(x: Seen) -> bool
   = let Is(k, v) = x else true in
     admits(k, v) and (match v
                         | Int(n) -> abs(n) < far()
-                        | Flt(d) -> d == to_f64(0) or (abs(d) < vast() and abs(d) > to_f64(1) / vast()))
+                        | Flt(d) -> d == f64(0) or (abs(d) < vast() and abs(d) > f64(1) / vast()))
 ```
 
 A question starts from numbers that are more modest still, so that
@@ -442,9 +446,9 @@ whatever two steps make of them is within those bounds.
 define modest(x: Seen) -> bool
   = let Is(k, v) = x else true in
     admits(k, v) and (match v
-                        | Int(n) -> abs(n) < to_big(4096) * big_of("18446744073709551616") * big_of("18446744073709551616")
-                        | Flt(d) -> d == to_f64(0) or (abs(d) < to_f64(1048576) * to_f64(1152921504606846976) * to_f64(1152921504606846976)
-                                                      and abs(d) > to_f64(1) / to_f64(1152921504606846976)))
+                        | Int(n) -> abs(n) < 4096 * integer("18446744073709551616") * integer("18446744073709551616")
+                        | Flt(d) -> d == f64(0) or (abs(d) < f64(1048576) * f64(1152921504606846976) * f64(1152921504606846976)
+                                                      and abs(d) > f64(1) / f64(1152921504606846976)))
 ```
 
 ## Two types meeting
@@ -494,25 +498,25 @@ type without a sign it is a fault unless the number is zero. For a Real
 it changes the sign and nothing else.
 
 ```spec
-define fitted(k: Kind, n: big) -> Got
+define fitted(k: Kind, n: integer) -> Got
   = if width(k) > 0 and not admits(k, Int(n)) then Wrong else Gave(Int(n))
 
 define kept(k: Kind, d: f64) -> Got
   = if k != F32 then Gave(Flt(d))
-    else if fits_f32(d) then Gave(Flt(to_f64(to_f32(d))))
+    else if fits_single(d) then Gave(Flt(f64(f32(d))))
     else Wrong
 
-define limit() -> big
-  = let p = big_of("18446744073709551616") in
+define limit() -> integer
+  = let p = integer("18446744073709551616") in
     let q = p * p * p * p in
     q * q * q * q
 
 -- The Real equal to an Integer, when there is one.
-define exact_real(n: big) -> Got
-  = if abs(n) < to_big(9007199254740992) then Gave(Flt(to_f64(to_int(n))))
-    else if n % to_big(2) != to_big(0) or abs(n) >= limit() then Wrong
-    else let Gave(Flt(d)) = exact_real(n / to_big(2)) else Wrong in
-         Gave(Flt(d * to_f64(2)))
+define exact_real(n: integer) -> Got
+  = if abs(n) < 9007199254740992 then Gave(Flt(f64(n)))
+    else if n rem 2 != 0 or abs(n) >= limit() then Wrong
+    else let Gave(Flt(d)) = exact_real(n quot 2) else Wrong in
+         Gave(Flt(d * f64(2)))
 
 define result_kind(o: Operator, m: Kind) -> Kind
   = if o == Minus and m == Natural then Integer
@@ -541,54 +545,54 @@ define result_kind(o: Operator, m: Kind) -> Kind
 - Dividing by zero is a fault, whichever way it is written.
 
 ```spec
-define floored(p: big, q: big) -> big
-  where q != to_big(0)
-  = if p % q != to_big(0) and (p < to_big(0)) != (q < to_big(0)) then p / q - to_big(1)
-    else p / q
+define floored(p: integer, q: integer) -> integer
+  where q != 0
+  = if p rem q != 0 and (p < 0) != (q < 0) then p quot q - 1
+    else p quot q
 
-term Scaling: Scale(top: big, bottom: big, power: int)
+term Scaling: Scale(top: integer, bottom: integer, power: integer)
 
 -- Doubles one or the other until the quotient has 53 binary digits.
-define scaling(a: big, b: big) -> Scaling
-  where a > to_big(0) and b > to_big(0)
-  = if a < b * to_big(4503599627370496) then (let s = scaling(a * to_big(2), b) in s with power = s.power - 1)
-    else if a >= b * to_big(9007199254740992) then (let s = scaling(a, b * to_big(2)) in s with power = s.power + 1)
+define scaling(a: integer, b: integer) -> Scaling
+  where a > 0 and b > 0
+  = if a < b * 4503599627370496 then (let s = scaling(a * 2, b) in s with power = s.power - 1)
+    else if a >= b * 9007199254740992 then (let s = scaling(a, b * 2) in s with power = s.power + 1)
     else Scale(a, b, 0)
 
 -- The Integer nearest to a over b, a half going to the even one.
-define half_even(a: big, b: big) -> big
-  where a >= to_big(0) and b > to_big(0)
-  = let twice = a % b * to_big(2) in
-    if twice > b or (twice == b and a / b % to_big(2) == to_big(1)) then a / b + to_big(1)
-    else a / b
+define half_even(a: integer, b: integer) -> integer
+  where a >= 0 and b > 0
+  = let twice = a rem b * 2 in
+    if twice > b or (twice == b and a quot b rem 2 == 1) then a quot b + 1
+    else a quot b
 
-term Shift: int, -400..400
+term Shift: integer, -400..400
 
 define raised(d: f64, k: Shift) -> f64
-  where abs(d) <= to_f64(9007199254740992)
+  where abs(d) <= f64(9007199254740992)
   = if k == 0 then d
-    else if k > 0 then raised(d, k - 1) * to_f64(2)
-    else raised(d, k + 1) / to_f64(2)
+    else if k > 0 then raised(d, k - 1) * f64(2)
+    else raised(d, k + 1) / f64(2)
 
 -- The Real nearest to p over q.
-define nearest(p: big, q: big) -> f64
-  where q != to_big(0)
-  = if p == to_big(0) then to_f64(0)
+define nearest(p: integer, q: integer) -> f64
+  where q != 0
+  = if p == 0 then f64(0)
     else let s = scaling(abs(p), abs(q)) in
-         signed_real(raised(to_f64(to_int(half_even(s.top, s.bottom))), s.power), (p < to_big(0)) != (q < to_big(0)))
+         signed_real(raised(f64(half_even(s.top, s.bottom)), s.power), (p < 0) != (q < 0))
 
-define whole_worked(o: Operator, m: Kind, p: big, q: big) -> Got
+define whole_worked(o: Operator, m: Kind, p: integer, q: integer) -> Got
   = match o
       | Plus  -> fitted(m, p + q)
       | Minus -> fitted(m, p - q)
       | Times -> fitted(m, p * q)
-      | else  -> if q == to_big(0) then Wrong
+      | else  -> if q == 0 then Wrong
                  else (match o
-                         | Over -> if p % q == to_big(0) then Gave(Int(p / q)) else Gave(Flt(nearest(p, q)))
+                         | Over -> if p rem q == 0 then Gave(Int(p quot q)) else Gave(Flt(nearest(p, q)))
                          | Div  -> fitted(m, floored(p, q))
                          | Mod  -> fitted(m, p - floored(p, q) * q)
-                         | Quot -> fitted(m, p / q)
-                         | else -> fitted(m, p % q))
+                         | Quot -> fitted(m, p quot q)
+                         | else -> fitted(m, p rem q))
 
 define real_worked(o: Operator, m: Kind, p: f64, q: f64) -> Got
   where sane(Is(Real, Flt(p))) and sane(Is(Real, Flt(q)))
@@ -596,7 +600,7 @@ define real_worked(o: Operator, m: Kind, p: f64, q: f64) -> Got
       | Plus  -> kept(m, p + q)
       | Minus -> kept(m, p - q)
       | Times -> kept(m, p * q)
-      | Over  -> if q == to_f64(0) then Wrong else kept(m, p / q)
+      | Over  -> if q == f64(0) then Wrong else kept(m, p / q)
       | else  -> Wrong
 
 define worked(o: Operator, m: Kind, a: Val, b: Val) -> Got
@@ -649,23 +653,23 @@ size it takes. Of an Integer each gives that Integer.
 
 ```spec
 -- The Integer toward zero.
-define whole_part(d: f64) -> big
-  = if abs(d) < to_f64(4611686018427387904) then to_big(trunc(d))
-    else whole_part(d / to_f64(2)) * to_big(2)
+define whole_part(d: f64) -> integer
+  = if abs(d) < f64(4611686018427387904) then trunc(d)
+    else whole_part(d / f64(2)) * 2
 
 define integral(d: f64) -> bool
-  = abs(d) >= to_f64(9007199254740992) or to_f64(trunc(d)) == d
+  = abs(d) >= f64(9007199254740992) or f64(trunc(d)) == d
 
-define whole(r: Rounding, d: f64) -> big
+define whole(r: Rounding, d: f64) -> integer
   = let t = whole_part(d) in
     if integral(d) then t
     else match r
-      | Floor -> if d < to_f64(0) then t - to_big(1) else t
-      | Ceil  -> if d > to_f64(0) then t + to_big(1) else t
+      | Floor -> if d < f64(0) then t - 1 else t
+      | Ceil  -> if d > f64(0) then t + 1 else t
       | Trunc -> t
-      | Round -> if abs(d - to_f64(trunc(d))) < to_f64(0.5) then t
-                 else if d < to_f64(0) then t - to_big(1)
-                 else t + to_big(1)
+      | Round -> if abs(d - f64(trunc(d))) < f64(0.5) then t
+                 else if d < f64(0) then t - 1
+                 else t + 1
 
 define rounded(r: Rounding, x: Seen) -> Seen
   = match settled(x, Number)
@@ -711,17 +715,17 @@ What the name of a sized type does with what it is handed:
 -- An Integer too long for 64 bits, cut to 53 binary digits with the
 -- last one set if anything was cut off. Rounding that to 32 bits gives
 -- what rounding the Integer itself would.
-define to_odd(n: big) -> f64
-  where n >= to_big(0) and n < limit()
-  = if n < to_big(9007199254740992) then to_f64(to_int(n))
-    else let q = n / to_big(2) in
-         to_odd(if n % to_big(2) == to_big(1) and q % to_big(2) == to_big(0) then q + to_big(1) else q) * to_f64(2)
+define to_odd(n: integer) -> f64
+  where n >= 0 and n < limit()
+  = if n < 9007199254740992 then f64(n)
+    else let q = n quot 2 in
+         to_odd(if n rem 2 == 1 and q rem 2 == 0 then q + 1 else q) * f64(2)
 
 define converted(k: Kind, v: Val) -> Got
   where is_sized(k) and sane(Is(Number, v))
   = match v
-      | Int(n) -> if k == F32 then kept(F32, signed_real(to_odd(abs(n)), n < to_big(0)))
-                  else if k == F64 then Gave(Flt(nearest(n, to_big(1))))
+      | Int(n) -> if k == F32 then kept(F32, signed_real(to_odd(abs(n)), n < 0))
+                  else if k == F64 then Gave(Flt(nearest(n, 1)))
                   else fitted(k, n)
       | Flt(d) -> if is_real(k) then kept(k, d) else Wrong
 
@@ -744,7 +748,7 @@ define usable(k: Kind, need: Kind) -> bool
 define handed(need: Kind, v: Val) -> Got
   = match v
       | Int(n) -> if need == Real then exact_real(n)
-                  else if need == Natural and n < to_big(0) then Wrong
+                  else if need == Natural and n < 0 then Wrong
                   else Gave(Int(n))
       | Flt(d) -> if need == Integer or need == Natural then Wrong else Gave(Flt(d))
 
@@ -775,12 +779,12 @@ x is the `F32` nearest to one tenth.
 term Order: Below | Level | Above
 
 -- How an Integer stands to a Real.
-define beside(n: big, d: f64) -> Order
+define beside(n: integer, d: f64) -> Order
   = let t = whole_part(d) in
     if n < t then Below
     else if n > t then Above
     else if integral(d) then Level
-    else if d > to_f64(0) then Below
+    else if d > f64(0) then Below
     else Above
 
 define order(a: Val, b: Val) -> Order
@@ -830,47 +834,47 @@ type turns away is asked on its own, further down.
 
 ```spec
 term Centre: Nought | Low(Kind) | High(Kind) | Limit53 | Limit24
-term Step:   int, -2..2
+term Step:   integer, -2..2
 
-term Top:      int, -4096..4096
-term Bottom:   int, 1..10
-term Exponent: int, 0..130
+term Top:      integer, -4096..4096
+term Bottom:   integer, 1..10
+term Exponent: integer, 0..130
 
 term Given:
   | Beside(Centre, Step)
   | Ratio(Top, Bottom)
   | Power(Exponent)
 
-define centre(c: Centre) -> big
+define centre(c: Centre) -> integer
   = match c
-      | Nought  -> to_big(0)
+      | Nought  -> 0
       | Low(k)  -> low(k)
       | High(k) -> high(k)
-      | Limit53 -> to_big(9007199254740992)
-      | Limit24 -> to_big(16777216)
+      | Limit53 -> 9007199254740992
+      | Limit24 -> 16777216
 
-define doubled(k: Exponent) -> big
-  = if k == 0 then to_big(1) else to_big(2) * doubled(k - 1)
+define doubled(k: Exponent) -> integer
+  = if k == 0 then 1 else 2 * doubled(k - 1)
 
 -- An Integer brought inside a type for one.
-define brought(k: Kind, n: big) -> big
+define brought(k: Kind, n: integer) -> integer
   = if width(k) > 0 then max(low(k), min(high(k), n))
-    else if k == Natural then max(to_big(0), n)
+    else if k == Natural then max(0, n)
     else n
 
 -- A Real brought to a type for one.
 define real_for(k: Kind, d: f64) -> f64
   = if k != F32 then d
-    else if fits_f32(d) then to_f64(to_f32(d))
-    else signed_real(to_f64(f32_from_bits(2139095039)), d < to_f64(0))
+    else if fits_single(d) then f64(f32(d))
+    else signed_real(f64(f32_from_bits(2139095039)), d < f64(0))
 
 define handed_to(k: Kind, g: Given) -> Val
   = match g
-      | Beside(c, s) -> if is_real(k) then Flt(real_for(k, nearest(centre(c) + to_big(s), to_big(1))))
-                        else Int(brought(k, centre(c) + to_big(s)))
-      | Ratio(t, b)  -> if is_real(k) or k == Number then Flt(real_for(k, to_f64(t) / to_f64(b)))
-                        else Int(brought(k, floored(to_big(t), to_big(b))))
-      | Power(e)     -> if is_real(k) then Flt(real_for(k, raised(to_f64(1), e)))
+      | Beside(c, s) -> if is_real(k) then Flt(real_for(k, nearest(centre(c) + s, 1)))
+                        else Int(brought(k, centre(c) + s))
+      | Ratio(t, b)  -> if is_real(k) or k == Number then Flt(real_for(k, f64(t) / f64(b)))
+                        else Int(brought(k, floored(t, b)))
+      | Power(e)     -> if is_real(k) then Flt(real_for(k, raised(f64(1), e)))
                         else Int(brought(k, doubled(e)))
 ```
 
@@ -921,7 +925,7 @@ define expr_seen(e: Expr, q: Asked) -> Seen
 define shown(x: Seen) -> Outcome
   = match x
       | Refuses       -> Refused
-      | Is(_, Int(n)) -> Gives(AnInteger(to_text(n)))
+      | Is(_, Int(n)) -> Gives(AnInteger(text(n)))
       | Is(_, Flt(d)) -> Gives(AReal(d))
       | else          -> Fault
 
@@ -996,7 +1000,7 @@ A minus sign in front is zero minus the number, in its own type.
 | Give(Only(Opposite(A))) | I8 | I8 | Beside(High(I8), 0) | Ratio(0, 1) | Gives(AnInteger("-127")) |
 | Give(Only(Opposite(A))) | U8 | U8 | Ratio(1, 1) | Ratio(0, 1) | Fault |
 | Give(Only(Opposite(A))) | U8 | U8 | Ratio(0, 1) | Ratio(0, 1) | Gives(AnInteger("0")) |
-| Give(Only(Opposite(A))) | Real | Real | Ratio(5, 2) | Ratio(0, 1) | Gives(AReal(to_f64(-2.5))) |
+| Give(Only(Opposite(A))) | Real | Real | Ratio(5, 2) | Ratio(0, 1) | Gives(AReal(f64(-2.5))) |
 
 An Integer with a Real gives a Real, and so does anything that came
 through a Real: 1.5 times 2 is the Real 3.0. 9007199254740993 has no
@@ -1004,10 +1008,10 @@ Real equal to it, and the Integer one more has.
 
 | body | a | b | x | y | result |
 |---|---|---|---|---|---|
-| Give(Only(Op(Times, A, B))) | Integer | Real | Ratio(3, 1) | Ratio(3, 2) | Gives(AReal(to_f64(4.5))) |
-| Give(Only(Op(Times, Lit(Fraction(1, "5")), Lit(Count(2))))) | Integer | Integer | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(to_f64(3.0))) |
+| Give(Only(Op(Times, A, B))) | Integer | Real | Ratio(3, 1) | Ratio(3, 2) | Gives(AReal(f64(4.5))) |
+| Give(Only(Op(Times, Lit(Fraction(1, "5")), Lit(Count(2))))) | Integer | Integer | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(f64(3.0))) |
 | Give(Only(Op(Plus, A, B))) | Integer | Real | Beside(Limit53, 1) | Ratio(1, 1) | Fault |
-| Give(Only(Op(Plus, A, B))) | Integer | Real | Beside(Limit53, 2) | Ratio(0, 1) | Gives(AReal(to_f64(9007199254740994))) |
+| Give(Only(Op(Plus, A, B))) | Integer | Real | Beside(Limit53, 2) | Ratio(0, 1) | Gives(AReal(f64(9007199254740994))) |
 | Give(Only(Op(Plus, A, Lit(Huge)))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Fault |
 | Give(Only(Op(Plus, A, Lit(Huge)))) | I64 | I64 | Ratio(1, 1) | Ratio(0, 1) | Gives(AnInteger("9007199254740994")) |
 
@@ -1016,8 +1020,8 @@ A Number is asked with Integers and with Reals, and the answer follows.
 | body | a | b | x | y | result |
 |---|---|---|---|---|---|
 | Give(Only(Op(Times, A, Lit(Count(2))))) | Number | Number | Beside(Nought, 2) | Ratio(0, 1) | Gives(AnInteger("4")) |
-| Give(Only(Op(Times, A, Lit(Count(2))))) | Number | Number | Ratio(3, 2) | Ratio(0, 1) | Gives(AReal(to_f64(3.0))) |
-| Give(Only(Op(Plus, A, B))) | Number | Number | Beside(Nought, 2) | Ratio(1, 2) | Gives(AReal(to_f64(2.5))) |
+| Give(Only(Op(Times, A, Lit(Count(2))))) | Number | Number | Ratio(3, 2) | Ratio(0, 1) | Gives(AReal(f64(3.0))) |
+| Give(Only(Op(Plus, A, B))) | Number | Number | Beside(Nought, 2) | Ratio(1, 2) | Gives(AReal(f64(2.5))) |
 | Give(Only(Op(Plus, A, B))) | Number | U8 | Beside(High(U8), 0) | Beside(High(U8), 0) | Gives(AnInteger("510")) |
 
 In a sized type for a Real each operation is rounded on its own. In 32
@@ -1026,14 +1030,14 @@ number nearest to three tenths. Twice two to the power 127 is too large.
 
 | body | a | b | x | y | result |
 |---|---|---|---|---|---|
-| Give(Only(Op(Plus, A, B))) | F32 | F32 | Power(24) | Ratio(1, 1) | Gives(AReal(to_f64(16777216))) |
-| Give(Only(Op(Plus, A, B))) | F64 | F64 | Power(24) | Ratio(1, 1) | Gives(AReal(to_f64(16777217))) |
-| Give(Only(Op(Plus, A, B))) | F32 | F64 | Power(24) | Ratio(1, 1) | Gives(AReal(to_f64(16777217))) |
-| Give(Only(Op(Plus, A, B))) | F32 | F32 | Ratio(1, 10) | Ratio(1, 5) | Gives(AReal(to_f64(0.3))) |
+| Give(Only(Op(Plus, A, B))) | F32 | F32 | Power(24) | Ratio(1, 1) | Gives(AReal(f64(16777216))) |
+| Give(Only(Op(Plus, A, B))) | F64 | F64 | Power(24) | Ratio(1, 1) | Gives(AReal(f64(16777217))) |
+| Give(Only(Op(Plus, A, B))) | F32 | F64 | Power(24) | Ratio(1, 1) | Gives(AReal(f64(16777217))) |
+| Give(Only(Op(Plus, A, B))) | F32 | F32 | Ratio(1, 10) | Ratio(1, 5) | Gives(AReal(f64(f32(0.3)))) |
 | Give(Only(Op(Times, A, B))) | F32 | F32 | Power(127) | Ratio(2, 1) | Fault |
-| Give(Only(Op(Times, A, B))) | F32 | F64 | Power(127) | Ratio(2, 1) | Gives(AReal(to_f64(170141180000000000000000000000000000000.0) * to_f64(2))) |
-| Give(Only(Op(Times, A, B))) | F32 | Integer | Power(24) | Beside(Limit24, 1) | Gives(AReal(to_f64(16777216) * to_f64(16777217))) |
-| Give(As(F32, Op(Times, A, B))) | F32 | Integer | Ratio(1, 2) | Ratio(3, 1) | Gives(AReal(to_f64(1.5))) |
+| Give(Only(Op(Times, A, B))) | F32 | F64 | Power(127) | Ratio(2, 1) | Gives(AReal(f64(f32(170141180000000000000000000000000000000.0)) * f64(2))) |
+| Give(Only(Op(Times, A, B))) | F32 | Integer | Power(24) | Beside(Limit24, 1) | Gives(AReal(f64(16777216) * f64(16777217))) |
+| Give(As(F32, Op(Times, A, B))) | F32 | Integer | Ratio(1, 2) | Ratio(3, 1) | Gives(AReal(f64(1.5))) |
 
 A written number takes on the sized type it meets, if it can. 55 beside a
 `U8` is one, so the sum must fit. 300 is not, so the sum is of plain
@@ -1047,9 +1051,9 @@ Integers. So is -5.
 | Give(Two(Plus, Just(A), Opposite(Lit(Count(5))))) | U8 | U8 | Ratio(3, 1) | Ratio(0, 1) | Gives(AnInteger("-2")) |
 | Give(Two(Plus, Just(A), Opposite(Lit(Count(5))))) | I8 | I8 | Ratio(3, 1) | Ratio(0, 1) | Gives(AnInteger("-2")) |
 | Give(Two(Plus, Just(A), Opposite(Lit(Count(5))))) | I8 | I8 | Beside(Low(I8), 2) | Ratio(0, 1) | Fault |
-| Give(Only(Op(Times, A, Lit(Fraction(1, "5"))))) | I32 | I32 | Ratio(3, 1) | Ratio(0, 1) | Gives(AReal(to_f64(4.5))) |
-| Give(Only(Op(Plus, A, Lit(Count(1))))) | F32 | F32 | Power(24) | Ratio(0, 1) | Gives(AReal(to_f64(16777216))) |
-| Give(Only(Op(Plus, A, Lit(Long)))) | F32 | F32 | Ratio(1, 1) | Ratio(0, 1) | Gives(AReal(to_f64(16777218))) |
+| Give(Only(Op(Times, A, Lit(Fraction(1, "5"))))) | I32 | I32 | Ratio(3, 1) | Ratio(0, 1) | Gives(AReal(f64(4.5))) |
+| Give(Only(Op(Plus, A, Lit(Count(1))))) | F32 | F32 | Power(24) | Ratio(0, 1) | Gives(AReal(f64(16777216))) |
+| Give(Only(Op(Plus, A, Lit(Long)))) | F32 | F32 | Ratio(1, 1) | Ratio(0, 1) | Gives(AReal(f64(16777218))) |
 
 A written Real becomes the nearest number of the type it meets in one
 step. `Midway` is nearer to the 32-bit number above 1 than to 1. The
@@ -1059,14 +1063,14 @@ written tenth has met a `F32`, so it is one, and is not below it.
 
 | body | a | b | x | y | result |
 |---|---|---|---|---|---|
-| Give(Only(To(F32, Lit(Midway)))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(to_f64(1.0000001))) |
-| Give(Only(Just(Lit(Midway)))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(to_f64(16777217) / to_f64(16777216))) |
-| Give(As(F32, To(F64, Lit(Midway)))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(to_f64(1.0))) |
-| Give(Only(Op(Minus, A, Lit(Midway)))) | F32 | F32 | Ratio(1, 1) | Ratio(0, 1) | Gives(AReal(to_f64(-0.00000011920929))) |
-| Give(Only(Op(Minus, A, Lit(Midway)))) | F64 | F64 | Ratio(1, 1) | Ratio(0, 1) | Gives(AReal(to_f64(-0.000000059604645))) |
-| GiveAs(F32, Only(Just(Lit(Midway)))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(to_f64(1.0000001))) |
-| Give(Only(To(F32, Lit(Fraction(0, "1"))))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(to_f64(0.1))) |
-| Give(Only(Just(Lit(Fraction(0, "1"))))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(to_f64(1) / to_f64(10))) |
+| Give(Only(To(F32, Lit(Midway)))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(f64(f32(1.0000001)))) |
+| Give(Only(Just(Lit(Midway)))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(f64(16777217) / f64(16777216))) |
+| Give(As(F32, To(F64, Lit(Midway)))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(f64(1.0))) |
+| Give(Only(Op(Minus, A, Lit(Midway)))) | F32 | F32 | Ratio(1, 1) | Ratio(0, 1) | Gives(AReal(f64(f32(-0.00000011920929)))) |
+| Give(Only(Op(Minus, A, Lit(Midway)))) | F64 | F64 | Ratio(1, 1) | Ratio(0, 1) | Gives(AReal(f64(f32(-0.000000059604645)))) |
+| GiveAs(F32, Only(Just(Lit(Midway)))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(f64(f32(1.0000001)))) |
+| Give(Only(To(F32, Lit(Fraction(0, "1"))))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(f64(f32(0.1)))) |
+| Give(Only(Just(Lit(Fraction(0, "1"))))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(f64(1) / f64(10))) |
 | Compare(Equal, Just(A), Just(Lit(Fraction(0, "1")))) | F32 | F32 | Ratio(1, 10) | Ratio(0, 1) | Gives(Truth(true)) |
 | Compare(Less, Just(A), To(F32, A)) | Real | Real | Ratio(1, 10) | Ratio(0, 1) | Gives(Truth(true)) |
 | Compare(Less, Just(Lit(Fraction(0, "1"))), To(F32, A)) | Real | Real | Ratio(1, 10) | Ratio(0, 1) | Gives(Truth(false)) |
@@ -1077,22 +1081,22 @@ a Real when it does not, on plain and on sized types alike.
 | body | a | b | x | y | result |
 |---|---|---|---|---|---|
 | Give(Only(Op(Over, A, B))) | Integer | Integer | Ratio(6, 1) | Ratio(2, 1) | Gives(AnInteger("3")) |
-| Give(Only(Op(Over, A, B))) | Integer | Integer | Ratio(7, 1) | Ratio(2, 1) | Gives(AReal(to_f64(3.5))) |
-| Give(Only(Op(Over, A, B))) | Integer | Integer | Ratio(-7, 1) | Ratio(2, 1) | Gives(AReal(to_f64(-3.5))) |
-| Give(Only(Op(Over, A, B))) | Integer | Integer | Ratio(1, 1) | Ratio(10, 1) | Gives(AReal(to_f64(1) / to_f64(10))) |
+| Give(Only(Op(Over, A, B))) | Integer | Integer | Ratio(7, 1) | Ratio(2, 1) | Gives(AReal(f64(3.5))) |
+| Give(Only(Op(Over, A, B))) | Integer | Integer | Ratio(-7, 1) | Ratio(2, 1) | Gives(AReal(f64(-3.5))) |
+| Give(Only(Op(Over, A, B))) | Integer | Integer | Ratio(1, 1) | Ratio(10, 1) | Gives(AReal(f64(1) / f64(10))) |
 | Give(Only(Op(Over, A, B))) | Integer | Integer | Ratio(7, 1) | Ratio(0, 1) | Fault |
 | Give(Only(Op(Over, A, B))) | I64 | I64 | Beside(Low(I64), 0) | Ratio(-1, 1) | Gives(AnInteger("9223372036854775808")) |
-| Give(Only(Op(Over, A, B))) | U8 | U8 | Ratio(7, 1) | Ratio(2, 1) | Gives(AReal(to_f64(3.5))) |
+| Give(Only(Op(Over, A, B))) | U8 | U8 | Ratio(7, 1) | Ratio(2, 1) | Gives(AReal(f64(3.5))) |
 | Give(Only(Op(Over, A, B))) | U8 | I64 | Ratio(6, 1) | Ratio(-2, 1) | Gives(AnInteger("-3")) |
-| Give(Only(Op(Over, A, B))) | Integer | Integer | Beside(Limit53, 1) | Ratio(2, 1) | Gives(AReal(to_f64(4503599627370496))) |
-| Give(Only(Op(Over, A, B))) | Integer | Integer | Power(100) | Ratio(3, 1) | Gives(AReal(to_f64(6004799503160661) * to_f64(70368744177664))) |
+| Give(Only(Op(Over, A, B))) | Integer | Integer | Beside(Limit53, 1) | Ratio(2, 1) | Gives(AReal(f64(4503599627370496))) |
+| Give(Only(Op(Over, A, B))) | Integer | Integer | Power(100) | Ratio(3, 1) | Gives(AReal(f64(6004799503160661) * f64(70368744177664))) |
 | Give(Only(Op(Over, A, B))) | Integer | Integer | Power(100) | Power(98) | Gives(AnInteger("4")) |
-| Give(Only(Op(Over, Lit(Fraction(7, "0")), Lit(Count(2))))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(to_f64(3.5))) |
-| Give(Only(Op(Over, Lit(Fraction(6, "0")), Lit(Count(2))))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(to_f64(3.0))) |
+| Give(Only(Op(Over, Lit(Fraction(7, "0")), Lit(Count(2))))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(f64(3.5))) |
+| Give(Only(Op(Over, Lit(Fraction(6, "0")), Lit(Count(2))))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(f64(3.0))) |
 | Give(Only(Op(Over, A, B))) | Real | Integer | Ratio(6, 1) | Ratio(0, 1) | Fault |
-| Give(Only(Op(Over, A, B))) | F32 | F32 | Ratio(1, 1) | Ratio(3, 1) | Gives(AReal(to_f64(0.33333334))) |
+| Give(Only(Op(Over, A, B))) | F32 | F32 | Ratio(1, 1) | Ratio(3, 1) | Gives(AReal(f64(f32(0.33333334)))) |
 | Give(Only(Op(Over, A, B))) | Number | Number | Beside(Nought, 2) | Beside(Nought, 1) | Gives(AnInteger("2")) |
-| Give(Only(Op(Over, A, B))) | Number | Number | Ratio(2, 1) | Beside(Nought, 1) | Gives(AReal(to_f64(2.0))) |
+| Give(Only(Op(Over, A, B))) | Number | Number | Ratio(2, 1) | Beside(Nought, 1) | Gives(AReal(f64(2.0))) |
 
 Two to the power 100 over 3 is 6004799503160661 and a third, times two
 to the power 46, and the third is rounded away.
@@ -1178,17 +1182,17 @@ The name of a sized type, over a number.
 | Give(Only(To(U8, A))) | Real | Real | Ratio(2, 1) | Ratio(0, 1) | Refused |
 | Give(Only(To(U8, Lit(Fraction(2, "5"))))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Refused |
 | Give(As(U8, Whole(Round, A))) | Real | Real | Ratio(5, 2) | Ratio(0, 1) | Gives(AnInteger("3")) |
-| Give(Only(To(F32, A))) | Real | Real | Ratio(1, 10) | Ratio(0, 1) | Gives(AReal(to_f64(0.1))) |
-| Give(Only(To(F32, A))) | Integer | Integer | Beside(Limit24, 1) | Ratio(0, 1) | Gives(AReal(to_f64(16777216))) |
-| Give(Only(To(F32, A))) | Integer | Integer | Beside(Limit24, 2) | Ratio(0, 1) | Gives(AReal(to_f64(16777218))) |
-| Give(Only(To(F32, Lit(Long)))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(to_f64(16777216))) |
-| Give(Only(To(F32, Lit(Huge)))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(to_f64(9007199254740992))) |
-| Give(Only(To(F32, A))) | Real | Real | Power(127) | Ratio(0, 1) | Gives(AReal(to_f64(170141180000000000000000000000000000000.0))) |
+| Give(Only(To(F32, A))) | Real | Real | Ratio(1, 10) | Ratio(0, 1) | Gives(AReal(f64(f32(0.1)))) |
+| Give(Only(To(F32, A))) | Integer | Integer | Beside(Limit24, 1) | Ratio(0, 1) | Gives(AReal(f64(16777216))) |
+| Give(Only(To(F32, A))) | Integer | Integer | Beside(Limit24, 2) | Ratio(0, 1) | Gives(AReal(f64(16777218))) |
+| Give(Only(To(F32, Lit(Long)))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(f64(16777216))) |
+| Give(Only(To(F32, Lit(Huge)))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(f64(9007199254740992))) |
+| Give(Only(To(F32, A))) | Real | Real | Power(127) | Ratio(0, 1) | Gives(AReal(f64(f32(170141180000000000000000000000000000000.0)))) |
 | Give(Only(To(F32, A))) | Real | Real | Power(128) | Ratio(0, 1) | Fault |
 | Give(Only(To(F32, A))) | Integer | Integer | Power(128) | Ratio(0, 1) | Fault |
-| Give(Only(To(F64, A))) | Integer | Integer | Beside(Limit53, 1) | Ratio(0, 1) | Gives(AReal(to_f64(9007199254740992))) |
-| Give(Only(To(F64, A))) | Integer | Integer | Beside(Limit53, 2) | Ratio(1, 1) | Gives(AReal(to_f64(9007199254740994))) |
-| Give(Only(To(F64, A))) | Real | Real | Ratio(1, 10) | Ratio(0, 1) | Gives(AReal(to_f64(1) / to_f64(10))) |
+| Give(Only(To(F64, A))) | Integer | Integer | Beside(Limit53, 1) | Ratio(0, 1) | Gives(AReal(f64(9007199254740992))) |
+| Give(Only(To(F64, A))) | Integer | Integer | Beside(Limit53, 2) | Ratio(1, 1) | Gives(AReal(f64(9007199254740994))) |
+| Give(Only(To(F64, A))) | Real | Real | Ratio(1, 10) | Ratio(0, 1) | Gives(AReal(f64(1) / f64(10))) |
 | Give(Only(To(Integer, A))) | Number | Number | Beside(Nought, 2) | Ratio(0, 1) | Refused |
 | Give(Only(To(Real, A))) | Integer | Integer | Ratio(2, 1) | Ratio(0, 1) | Refused |
 | Give(Only(To(Natural, A))) | Integer | Integer | Ratio(2, 1) | Ratio(0, 1) | Refused |
@@ -1211,11 +1215,11 @@ type needed.
 | GiveAs(Natural, Only(Op(Minus, A, B))) | Natural | Natural | Ratio(3, 1) | Ratio(5, 1) | Fault |
 | GiveAs(Natural, Only(Just(A))) | I8 | I8 | Ratio(-1, 1) | Ratio(0, 1) | Fault |
 | GiveAs(Natural, Only(Opposite(Lit(Count(1))))) | I8 | I8 | Ratio(0, 1) | Ratio(0, 1) | Fault |
-| GiveAs(Real, Only(Just(A))) | Integer | Integer | Ratio(3, 1) | Ratio(0, 1) | Gives(AReal(to_f64(3.0))) |
+| GiveAs(Real, Only(Just(A))) | Integer | Integer | Ratio(3, 1) | Ratio(0, 1) | Gives(AReal(f64(3.0))) |
 | GiveAs(Real, Only(Just(A))) | Integer | Integer | Beside(Limit53, 1) | Ratio(0, 1) | Fault |
-| GiveAs(Real, Only(Op(Over, A, B))) | Integer | Integer | Ratio(6, 1) | Ratio(2, 1) | Gives(AReal(to_f64(3.0))) |
-| GiveAs(Real, Only(Just(Lit(Count(5))))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(to_f64(5.0))) |
-| GiveAs(Real, Only(Just(A))) | F32 | F32 | Ratio(1, 10) | Ratio(0, 1) | Gives(AReal(to_f64(0.1))) |
+| GiveAs(Real, Only(Op(Over, A, B))) | Integer | Integer | Ratio(6, 1) | Ratio(2, 1) | Gives(AReal(f64(3.0))) |
+| GiveAs(Real, Only(Just(Lit(Count(5))))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(f64(5.0))) |
+| GiveAs(Real, Only(Just(A))) | F32 | F32 | Ratio(1, 10) | Ratio(0, 1) | Gives(AReal(f64(f32(0.1)))) |
 | GiveAs(U8, Only(Just(Lit(Count(200))))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AnInteger("200")) |
 | GiveAs(U8, Only(Just(Lit(Count(300))))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Refused |
 | GiveAs(U8, Only(Just(A))) | Integer | Integer | Ratio(3, 1) | Ratio(0, 1) | Refused |
@@ -1226,15 +1230,15 @@ type needed.
 | GiveAs(I16, Only(To(I16, A))) | U8 | U8 | Ratio(3, 1) | Ratio(0, 1) | Gives(AnInteger("3")) |
 | GiveAs(I64, Only(Op(Plus, A, B))) | I64 | U64 | Ratio(3, 1) | Ratio(3, 1) | Refused |
 | GiveAs(I32, Only(Just(Lit(Fraction(1, "5"))))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Refused |
-| GiveAs(F32, Only(Just(Lit(Fraction(0, "1"))))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(to_f64(0.1))) |
-| GiveAs(F32, Only(Just(Lit(Count(4))))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(to_f64(4.0))) |
+| GiveAs(F32, Only(Just(Lit(Fraction(0, "1"))))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(f64(f32(0.1)))) |
+| GiveAs(F32, Only(Just(Lit(Count(4))))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Gives(AReal(f64(4.0))) |
 | GiveAs(F32, Only(Just(Lit(Long)))) | Real | Real | Ratio(0, 1) | Ratio(0, 1) | Refused |
-| GiveAs(F64, Only(Just(A))) | F32 | F32 | Ratio(1, 10) | Ratio(0, 1) | Gives(AReal(to_f64(0.1))) |
+| GiveAs(F64, Only(Just(A))) | F32 | F32 | Ratio(1, 10) | Ratio(0, 1) | Gives(AReal(f64(f32(0.1)))) |
 | GiveAs(F32, Only(Just(A))) | F64 | F64 | Ratio(1, 2) | Ratio(0, 1) | Refused |
 | GiveAs(F64, Only(Just(A))) | Real | Real | Ratio(1, 2) | Ratio(0, 1) | Refused |
-| GiveAs(F64, Only(To(F64, A))) | Real | Real | Ratio(1, 2) | Ratio(0, 1) | Gives(AReal(to_f64(0.5))) |
+| GiveAs(F64, Only(To(F64, A))) | Real | Real | Ratio(1, 2) | Ratio(0, 1) | Gives(AReal(f64(0.5))) |
 | GiveAs(F32, Only(Op(Times, A, B))) | F32 | Integer | Ratio(1, 2) | Ratio(3, 1) | Refused |
-| GiveAs(F32, As(F32, Op(Times, A, B))) | F32 | Integer | Ratio(1, 2) | Ratio(3, 1) | Gives(AReal(to_f64(1.5))) |
+| GiveAs(F32, As(F32, Op(Times, A, B))) | F32 | Integer | Ratio(1, 2) | Ratio(3, 1) | Gives(AReal(f64(1.5))) |
 
 Comparison is exact. Two to the power 53 as a Real is below the Integer
 one more, though no Real is equal to that Integer.
@@ -1296,21 +1300,21 @@ define is_whole_answer(o: Outcome) -> bool
       | else                -> false
 
 -- The Integer an answer gives.
-define read_back(o: Outcome) -> big
+define read_back(o: Outcome) -> integer
   where is_whole_answer(o)
   = match o
-      | Gives(AnInteger(t)) -> if starts_with(t, "-") then -big_of(slice(t, 1, len(t))) else big_of(t)
-      | else                -> to_big(0)
+      | Gives(AnInteger(t)) -> if starts_with(t, "-") then -integer(slice(t, 1, len(t))) else integer(t)
+      | else                -> 0
 
-define integer_given(g: Given) -> big
+define integer_given(g: Given) -> integer
   = match handed_to(Integer, g)
       | Int(n) -> n
-      | Flt(_) -> to_big(0)
+      | Flt(_) -> 0
 
 define divides_back(quotient: Operator, rest: Operator, x: Given, y: Given) -> bool
   = let q = number_outcome(Give(Only(Op(quotient, A, B))), Integer, Integer, x, y) in
     let r = number_outcome(Give(Only(Op(rest, A, B))), Integer, Integer, x, y) in
-    if integer_given(y) == to_big(0) then q == Fault and r == Fault
+    if integer_given(y) == 0 then q == Fault and r == Fault
     else is_whole_answer(q) and is_whole_answer(r)
          and read_back(q) * integer_given(y) + read_back(r) == integer_given(x)
          and abs(read_back(r)) < abs(integer_given(y))
@@ -1327,15 +1331,15 @@ the second number. What is left after rounding toward zero is never on
 the other side from the first.
 
 ```spec
-define same_side(x: big, y: big) -> bool
-  = x == to_big(0) or (x < to_big(0)) == (y < to_big(0))
+define same_side(x: integer, y: integer) -> bool
+  = x == 0 or (x < 0) == (y < 0)
 
-define left_over(rest: Operator, x: Given, y: Given) -> big
-  where (rest == Mod or rest == Rem) and integer_given(y) != to_big(0)
+define left_over(rest: Operator, x: Given, y: Given) -> integer
+  where (rest == Mod or rest == Rem) and integer_given(y) != 0
   = read_back(number_outcome(Give(Only(Op(rest, A, B))), Integer, Integer, x, y))
 
 property for all c: Centre, s: Step, d: Centre, t: Step:
-  integer_given(Beside(d, t)) == to_big(0)
+  integer_given(Beside(d, t)) == 0
   or (same_side(left_over(Mod, Beside(c, s), Beside(d, t)), integer_given(Beside(d, t)))
       and same_side(left_over(Rem, Beside(c, s), Beside(d, t)), integer_given(Beside(c, s))))
 ```
@@ -1346,8 +1350,8 @@ Integer. The body here is `((a * b) / b)`.
 ```spec
 property for all c: Centre, s: Step, d: Centre, t: Step:
   number_outcome(Give(Two(Over, Op(Times, A, B), Just(B))), Integer, Integer, Beside(c, s), Beside(d, t))
-  == (if integer_given(Beside(d, t)) == to_big(0) then Fault
-      else Gives(AnInteger(to_text(integer_given(Beside(c, s))))))
+  == (if integer_given(Beside(d, t)) == 0 then Fault
+      else Gives(AnInteger(text(integer_given(Beside(c, s))))))
 ```
 
 A Real is never below the Integer it rounds down to, nor above the one
@@ -1355,7 +1359,7 @@ it rounds up to, and rounding toward zero never takes it further from
 zero. The bodies are `floor(a) <= a`, `ceil(a) >= a` and the like.
 
 ```spec
-term Few: int, -40..40
+term Few: integer, -40..40
 
 define truly(c: Comparison, r: Rounding, t: Few, b: Bottom) -> bool
   = number_outcome(Compare(c, Whole(r, A), Just(A)), Real, Real, Ratio(t, b), Ratio(0, 1)) == Gives(Truth(true))
@@ -1369,15 +1373,15 @@ A Natural less a Natural is never a fault. In a `U8` it is one exactly
 when the second is the larger. Both are proved for every pair up to 40.
 
 ```spec
-term Byte: int, 0..40
+term Byte: integer, 0..40
 
 property for all m: Byte, n: Byte:
   number_outcome(Give(Only(Op(Minus, A, B))), Natural, Natural, Ratio(m, 1), Ratio(n, 1))
-  == Gives(AnInteger(to_text(m - n)))
+  == Gives(AnInteger(text(m - n)))
 
 property for all m: Byte, n: Byte:
   number_outcome(Give(Only(Op(Minus, A, B))), U8, U8, Ratio(m, 1), Ratio(n, 1))
-  == (if m < n then Fault else Gives(AnInteger(to_text(m - n))))
+  == (if m < n then Fault else Gives(AnInteger(text(m - n))))
 ```
 
 Whether a spec is refused does not depend on the numbers asked.
@@ -1410,7 +1414,7 @@ is the number:
   a power, as a Real.
 
 ```spec
-term Reach: int, -300..300
+term Reach: integer, -300..300
 
 term Offer:
   | Exactly(Reach)
@@ -1421,11 +1425,11 @@ term Offer:
 
 define offered(o: Offer) -> Val
   = match o
-      | Exactly(n)   -> Int(to_big(n))
-      | Edge(c, s)   -> Int(centre(c) + to_big(s))
+      | Exactly(n)   -> Int(n)
+      | Edge(c, s)   -> Int(centre(c) + s)
       | TwoTo(k)     -> Int(doubled(k))
-      | Share(t, b)  -> Flt(to_f64(t) / to_f64(b))
-      | RealTwoTo(k) -> Flt(raised(to_f64(1), k))
+      | Share(t, b)  -> Flt(f64(t) / f64(b))
+      | RealTwoTo(k) -> Flt(raised(f64(1), k))
 
 requirement number_admitted(kind: Kind, offer: Offer) -> bool
   = admits(kind, offered(offer))

@@ -225,14 +225,14 @@ asked for f of the four. Every such spec is sound and every argument
 belongs to its type, so the answer is a value or a fault.
 
 ```spec
-term Bit:      int, 0..1
-term Field:    int, 0..255
-term Fraction: int, 0..8388607
-term Wide:     int, 0..2047
-term Long:     int, 0..4503599627370495
+term Bit:      integer, 0..1
+term Field:    integer, 0..255
+term Fraction: integer, 0..8388607
+term Wide:     integer, 0..2047
+term Long:     integer, 0..4503599627370495
 
 term Whole:
-  | Plain(big)
+  | Plain(integer)
   | Packed(sign: Bit, exponent: Field, fraction: Fraction)
   | Stacked(sign: Bit, exponent: Wide, fraction: Long)
 
@@ -243,11 +243,11 @@ term Value: Wording(text) | AnInteger(text) | In32(f32) | In64(f64)
 
 term Outcome: Fault | Gives(Value)
 
-define integer_of(w: Whole) -> big
+define integer_of(w: Whole) -> integer
   = match w
       | Plain(n)         -> n
-      | Packed(s, e, f)  -> to_big(s * 2147483648 + e * 8388608 + f)
-      | Stacked(s, e, f) -> to_big(s) * big_of("9223372036854775808") + to_big(e * 4503599627370496 + f)
+      | Packed(s, e, f)  -> (s * 2147483648 + e * 8388608 + f)
+      | Stacked(s, e, f) -> s * integer("9223372036854775808") + (e * 4503599627370496 + f)
 ```
 
 ### Text
@@ -287,7 +287,7 @@ define is_integer_text(t: text) -> bool
   = len(unsigned(t)) > 0 and all_digits(unsigned(t))
 
 -- Where the first point is, or the length when there is none.
-define point(t: text) -> int
+define point(t: text) -> integer
   = if len(t) == 0 or char_at(t, 0) == "." then 0 else 1 + point(slice(t, 1, len(t)))
 
 define before(t: text) -> text
@@ -302,16 +302,16 @@ define is_real_text(t: text) -> bool
     if point(u) == len(u) then len(u) > 0 and all_digits(u)
     else len(before(u)) > 0 and all_digits(before(u)) and len(after(u)) > 0 and all_digits(after(u))
 
-define tens(k: Field) -> big
-  = if k == 0 then to_big(1) else to_big(10) * tens(k - 1)
+define tens(k: Field) -> integer
+  = if k == 0 then 1 else 10 * tens(k - 1)
 
 -- The Real nearest to a short text. Both numbers are held exactly, so
 -- the one division gives the nearest Real to the quotient.
 define real_read(t: Spelled) -> f64
   where is_real_text(t)
   = let u = unsigned(t) in
-    let size = if point(u) == len(u) then to_f64(to_int(big_of(u)))
-               else to_f64(to_int(big_of(before(u) ++ after(u)))) / to_f64(to_int(tens(len(after(u))))) in
+    let size = if point(u) == len(u) then f64(integer(u))
+               else f64(integer(before(u) ++ after(u))) / f64(tens(len(after(u)))) in
     if starts_with(t, "-") then -size else size
 ```
 
@@ -362,60 +362,60 @@ for the bits takes a sized type only. A plain Real has no stated
 precision, so it has no bits to give, and the checker refuses.
 
 ```spec
-term Shift: int, -1074..1023
+term Shift: integer, -1074..1023
 
 define two_to(k: Shift) -> f64
-  = if k == 0 then to_f64(1)
-    else if k >= 60 then to_f64(1152921504606846976) * two_to(k - 60)
-    else if k <= -60 then two_to(k + 60) / to_f64(1152921504606846976)
-    else if k > 0 then to_f64(2) * two_to(k - 1)
-    else two_to(k + 1) / to_f64(2)
+  = if k == 0 then f64(1)
+    else if k >= 60 then f64(1152921504606846976) * two_to(k - 60)
+    else if k <= -60 then two_to(k + 60) / f64(1152921504606846976)
+    else if k > 0 then f64(2) * two_to(k - 1)
+    else two_to(k + 1) / f64(2)
 
-term Scaled: Scale(exponent: int, size: f64)
+term Scaled: Scale(exponent: integer, size: f64)
 
 -- A size brought to between 1 and 2, with the power of two taken out.
 define scaled(size: f64) -> Scaled
-  where size > to_f64(0)
+  where size > f64(0)
   = if size >= two_to(60) then (let s = scaled(size / two_to(60)) in s with exponent = s.exponent + 60)
-    else if size >= to_f64(2) then (let s = scaled(size / to_f64(2)) in s with exponent = s.exponent + 1)
+    else if size >= f64(2) then (let s = scaled(size / f64(2)) in s with exponent = s.exponent + 1)
     else if size < two_to(-60) then (let s = scaled(size * two_to(60)) in s with exponent = s.exponent - 60)
-    else if size < to_f64(1) then (let s = scaled(size * to_f64(2)) in s with exponent = s.exponent - 1)
+    else if size < f64(1) then (let s = scaled(size * f64(2)) in s with exponent = s.exponent - 1)
     else Scale(0, size)
 
-define top_bit() -> big
-  = big_of("9223372036854775808")
+define top_bit() -> integer
+  = integer("9223372036854775808")
 
-define double_bits(d: f64) -> big
-  = if d == to_f64(0) then (if bits_of(to_f32(d)) == 0 then to_big(0) else top_bit())
+define double_bits(d: f64) -> integer
+  = if d == f64(0) then (if bits(f32(d)) == 0 then 0 else top_bit())
     else let size = abs(d) in
-         (if d < to_f64(0) then top_bit() else to_big(0))
-         + (if size < two_to(-1022) then to_big(trunc(size * two_to(537) * two_to(537)))
+         (if d < f64(0) then top_bit() else 0)
+         + (if size < two_to(-1022) then trunc(size * two_to(537) * two_to(537))
             else let s = scaled(size) in
-                 to_big((s.exponent + 1023) * 4503599627370496 + trunc((s.size - to_f64(1)) * to_f64(4503599627370496))))
+                 ((s.exponent + 1023) * 4503599627370496 + trunc((s.size - f64(1)) * f64(4503599627370496))))
 
-term IntFound:    IntIs(big) | IntFails
+term IntFound:    IntIs(integer) | IntFails
 term SingleFound: SingleIs(f32) | SingleFails
 term DoubleFound: DoubleIs(f64) | DoubleFails
 
-define single_from(n: big) -> SingleFound
-  = if n < to_big(0) or n > to_big(4294967295) or to_int(n) / 8388608 % 256 == 255 then SingleFails
-    else SingleIs(f32_from_bits(to_int(n)))
+define single_from(n: integer) -> SingleFound
+  = if n < 0 or n > 4294967295 or n quot 8388608 rem 256 == 255 then SingleFails
+    else SingleIs(f32_from_bits(n))
 
-define double_from(n: big) -> DoubleFound
-  = if n < to_big(0) or n >= top_bit() * to_big(2) then DoubleFails
-    else let field = to_int(n / to_big(4503599627370496) % to_big(2048)) in
-         let fraction = to_int(n % to_big(4503599627370496)) in
+define double_from(n: integer) -> DoubleFound
+  = if n < 0 or n >= top_bit() * 2 then DoubleFails
+    else let field = n quot 4503599627370496 rem 2048 in
+         let fraction = n rem 4503599627370496 in
          if field == 2047 then DoubleFails
-         else let size = if field == 0 then to_f64(fraction) * two_to(-1074)
-                         else to_f64(4503599627370496 + fraction) * two_to(field - 1075) in
+         else let size = if field == 0 then f64(fraction) * two_to(-1074)
+                         else f64(4503599627370496 + fraction) * two_to(field - 1075) in
               DoubleIs(if n >= top_bit() then -size else size)
 
-term Asked: Question(n: big, x: f32, d: f64)
+term Asked: Question(n: integer, x: f32, d: f64)
 
 define int_worth(e: IntExpr, q: Asked) -> IntFound
   = match e
       | N             -> IntIs(q.n)
-      | SingleBits(a) -> (let SingleIs(v) = single_worth(a, q) else IntFails in IntIs(to_big(bits_of(v))))
+      | SingleBits(a) -> (let SingleIs(v) = single_worth(a, q) else IntFails in IntIs(bits(v)))
       | DoubleBits(a) -> (let DoubleIs(v) = double_worth(a, q) else IntFails in IntIs(double_bits(v)))
 
 define single_worth(e: SingleExpr, q: Asked) -> SingleFound
@@ -423,13 +423,13 @@ define single_worth(e: SingleExpr, q: Asked) -> SingleFound
       | X             -> SingleIs(q.x)
       | SingleFrom(a) -> (let IntIs(v) = int_worth(a, q) else SingleFails in single_from(v))
       | Narrowed(a)   -> (let DoubleIs(v) = double_worth(a, q) else SingleFails in
-                          if fits_f32(v) then SingleIs(to_f32(v)) else SingleFails)
+                          if abs(v) < f64(340282356779733661637539395458142568448) then SingleIs(f32(v)) else SingleFails)
 
 define double_worth(e: DoubleExpr, q: Asked) -> DoubleFound
   = match e
       | D             -> DoubleIs(q.d)
       | DoubleFrom(a) -> (let IntIs(v) = int_worth(a, q) else DoubleFails in double_from(v))
-      | Widened(a)    -> (let SingleIs(v) = single_worth(a, q) else DoubleFails in DoubleIs(to_f64(v)))
+      | Widened(a)    -> (let SingleIs(v) = single_worth(a, q) else DoubleFails in DoubleIs(f64(v)))
 ```
 
 ### The answer
@@ -437,18 +437,18 @@ define double_worth(e: DoubleExpr, q: Asked) -> DoubleFound
 ```spec
 requirement conversion_outcome(body: Body, n: Whole, x: Single, d: f64, t: Spelled) -> Outcome
   = match body
-      | WriteInteger   -> Gives(Wording(to_text(integer_of(n))))
+      | WriteInteger   -> Gives(Wording(text(integer_of(n))))
       | WriteSample(s) -> Gives(Wording(sample_written(s)))
       | ReadInteger    -> if not is_integer_text(t) then Fault
-                          else if starts_with(t, "-") then Gives(AnInteger(to_text(-big_of(unsigned(t)))))
-                          else Gives(AnInteger(to_text(big_of(t))))
+                          else if starts_with(t, "-") then Gives(AnInteger(text(-integer(unsigned(t)))))
+                          else Gives(AnInteger(text(integer(t))))
       | ReadReal       -> if is_real_text(t) then Gives(In64(real_read(t))) else Fault
-      | ReadSingle     -> if is_real_text(t) then Gives(In32(to_f32(real_read(t)))) else Fault
+      | ReadSingle     -> if is_real_text(t) then Gives(In32(f32(real_read(t)))) else Fault
       | ReadDouble     -> if is_real_text(t) then Gives(In64(real_read(t))) else Fault
-      | WriteAndRead   -> Gives(AnInteger(to_text(integer_of(n))))
+      | WriteAndRead   -> Gives(AnInteger(text(integer_of(n))))
       | MidwayAtOnce   -> Gives(In32(f32_from_bits(1065353217)))
       | MidwayInTwo    -> Gives(In32(f32_from_bits(1065353216)))
-      | GiveInteger(e) -> (let IntIs(v) = int_worth(e, Question(integer_of(n), x, d)) else Fault in Gives(AnInteger(to_text(v))))
+      | GiveInteger(e) -> (let IntIs(v) = int_worth(e, Question(integer_of(n), x, d)) else Fault in Gives(AnInteger(text(v))))
       | GiveSingle(e)  -> (let SingleIs(v) = single_worth(e, Question(integer_of(n), x, d)) else Fault in Gives(In32(v)))
       | GiveDouble(e)  -> (let DoubleIs(v) = double_worth(e, Question(integer_of(n), x, d)) else Fault in Gives(In64(v)))
 ```
@@ -462,105 +462,105 @@ Integers as text, and back.
 
 | body | n | x | d | t | result |
 |---|---|---|---|---|---|
-| WriteInteger | Plain(to_big(0)) | 0.0 | to_f64(0) | "" | Gives(Wording("0")) |
-| WriteInteger | Plain(to_big(-12)) | 0.0 | to_f64(0) | "" | Gives(Wording("-12")) |
-| WriteInteger | Plain(big_of("18446744073709551616")) | 0.0 | to_f64(0) | "" | Gives(Wording("18446744073709551616")) |
-| ReadInteger | Plain(to_big(0)) | 0.0 | to_f64(0) | "12" | Gives(AnInteger("12")) |
-| ReadInteger | Plain(to_big(0)) | 0.0 | to_f64(0) | "-12" | Gives(AnInteger("-12")) |
-| ReadInteger | Plain(to_big(0)) | 0.0 | to_f64(0) | "0012" | Gives(AnInteger("12")) |
-| ReadInteger | Plain(to_big(0)) | 0.0 | to_f64(0) | "-0" | Gives(AnInteger("0")) |
-| ReadInteger | Plain(to_big(0)) | 0.0 | to_f64(0) | "" | Fault |
-| ReadInteger | Plain(to_big(0)) | 0.0 | to_f64(0) | "-" | Fault |
-| ReadInteger | Plain(to_big(0)) | 0.0 | to_f64(0) | "--1" | Fault |
-| ReadInteger | Plain(to_big(0)) | 0.0 | to_f64(0) | "1.5" | Fault |
-| ReadInteger | Plain(to_big(0)) | 0.0 | to_f64(0) | "1.0" | Fault |
-| ReadInteger | Plain(to_big(0)) | 0.0 | to_f64(0) | " 1" | Fault |
-| ReadInteger | Plain(to_big(0)) | 0.0 | to_f64(0) | "1 2" | Fault |
-| ReadInteger | Plain(to_big(0)) | 0.0 | to_f64(0) | "1-" | Fault |
-| WriteAndRead | Plain(to_big(-5)) | 0.0 | to_f64(0) | "" | Gives(AnInteger("-5")) |
+| WriteInteger | Plain(0) | 0.0 | f64(0) | "" | Gives(Wording("0")) |
+| WriteInteger | Plain(-12) | 0.0 | f64(0) | "" | Gives(Wording("-12")) |
+| WriteInteger | Plain(integer("18446744073709551616")) | 0.0 | f64(0) | "" | Gives(Wording("18446744073709551616")) |
+| ReadInteger | Plain(0) | 0.0 | f64(0) | "12" | Gives(AnInteger("12")) |
+| ReadInteger | Plain(0) | 0.0 | f64(0) | "-12" | Gives(AnInteger("-12")) |
+| ReadInteger | Plain(0) | 0.0 | f64(0) | "0012" | Gives(AnInteger("12")) |
+| ReadInteger | Plain(0) | 0.0 | f64(0) | "-0" | Gives(AnInteger("0")) |
+| ReadInteger | Plain(0) | 0.0 | f64(0) | "" | Fault |
+| ReadInteger | Plain(0) | 0.0 | f64(0) | "-" | Fault |
+| ReadInteger | Plain(0) | 0.0 | f64(0) | "--1" | Fault |
+| ReadInteger | Plain(0) | 0.0 | f64(0) | "1.5" | Fault |
+| ReadInteger | Plain(0) | 0.0 | f64(0) | "1.0" | Fault |
+| ReadInteger | Plain(0) | 0.0 | f64(0) | " 1" | Fault |
+| ReadInteger | Plain(0) | 0.0 | f64(0) | "1 2" | Fault |
+| ReadInteger | Plain(0) | 0.0 | f64(0) | "1-" | Fault |
+| WriteAndRead | Plain(-5) | 0.0 | f64(0) | "" | Gives(AnInteger("-5")) |
 
 Reals from text. One tenth is not a Real, and the nearest in 64 bits is
 not the nearest in 32.
 
 | body | n | x | d | t | result |
 |---|---|---|---|---|---|
-| ReadReal | Plain(to_big(0)) | 0.0 | to_f64(0) | "1.5" | Gives(In64(to_f64(1.5))) |
-| ReadReal | Plain(to_big(0)) | 0.0 | to_f64(0) | "12" | Gives(In64(to_f64(12))) |
-| ReadReal | Plain(to_big(0)) | 0.0 | to_f64(0) | "-0.5" | Gives(In64(to_f64(-0.5))) |
-| ReadReal | Plain(to_big(0)) | 0.0 | to_f64(0) | "02.50" | Gives(In64(to_f64(2.5))) |
-| ReadReal | Plain(to_big(0)) | 0.0 | to_f64(0) | "0.1" | Gives(In64(to_f64(1) / to_f64(10))) |
-| ReadDouble | Plain(to_big(0)) | 0.0 | to_f64(0) | "0.1" | Gives(In64(to_f64(1) / to_f64(10))) |
-| ReadSingle | Plain(to_big(0)) | 0.0 | to_f64(0) | "0.1" | Gives(In32(0.1)) |
-| ReadSingle | Plain(to_big(0)) | 0.0 | to_f64(0) | "12" | Gives(In32(12.0)) |
-| ReadSingle | Plain(to_big(0)) | 0.0 | to_f64(0) | "-2.5" | Gives(In32(-2.5)) |
-| ReadReal | Plain(to_big(0)) | 0.0 | to_f64(0) | "-0" | Gives(In64(-to_f64(0))) |
-| ReadReal | Plain(to_big(0)) | 0.0 | to_f64(0) | "-0.0" | Gives(In64(-to_f64(0))) |
-| ReadReal | Plain(to_big(0)) | 0.0 | to_f64(0) | ".5" | Fault |
-| ReadReal | Plain(to_big(0)) | 0.0 | to_f64(0) | "1." | Fault |
-| ReadReal | Plain(to_big(0)) | 0.0 | to_f64(0) | "1.2.5" | Fault |
-| ReadReal | Plain(to_big(0)) | 0.0 | to_f64(0) | "" | Fault |
-| ReadReal | Plain(to_big(0)) | 0.0 | to_f64(0) | "-" | Fault |
-| ReadReal | Plain(to_big(0)) | 0.0 | to_f64(0) | "1 " | Fault |
-| ReadReal | Plain(to_big(0)) | 0.0 | to_f64(0) | "1-2" | Fault |
-| ReadSingle | Plain(to_big(0)) | 0.0 | to_f64(0) | "." | Fault |
-| ReadDouble | Plain(to_big(0)) | 0.0 | to_f64(0) | "-.5" | Fault |
-| MidwayAtOnce | Plain(to_big(0)) | 0.0 | to_f64(0) | "" | Gives(In32(1.0000001)) |
-| MidwayInTwo | Plain(to_big(0)) | 0.0 | to_f64(0) | "" | Gives(In32(1.0)) |
+| ReadReal | Plain(0) | 0.0 | f64(0) | "1.5" | Gives(In64(f64(1.5))) |
+| ReadReal | Plain(0) | 0.0 | f64(0) | "12" | Gives(In64(f64(12))) |
+| ReadReal | Plain(0) | 0.0 | f64(0) | "-0.5" | Gives(In64(f64(-0.5))) |
+| ReadReal | Plain(0) | 0.0 | f64(0) | "02.50" | Gives(In64(f64(2.5))) |
+| ReadReal | Plain(0) | 0.0 | f64(0) | "0.1" | Gives(In64(f64(1) / f64(10))) |
+| ReadDouble | Plain(0) | 0.0 | f64(0) | "0.1" | Gives(In64(f64(1) / f64(10))) |
+| ReadSingle | Plain(0) | 0.0 | f64(0) | "0.1" | Gives(In32(0.1)) |
+| ReadSingle | Plain(0) | 0.0 | f64(0) | "12" | Gives(In32(12.0)) |
+| ReadSingle | Plain(0) | 0.0 | f64(0) | "-2.5" | Gives(In32(-2.5)) |
+| ReadReal | Plain(0) | 0.0 | f64(0) | "-0" | Gives(In64(-f64(0))) |
+| ReadReal | Plain(0) | 0.0 | f64(0) | "-0.0" | Gives(In64(-f64(0))) |
+| ReadReal | Plain(0) | 0.0 | f64(0) | ".5" | Fault |
+| ReadReal | Plain(0) | 0.0 | f64(0) | "1." | Fault |
+| ReadReal | Plain(0) | 0.0 | f64(0) | "1.2.5" | Fault |
+| ReadReal | Plain(0) | 0.0 | f64(0) | "" | Fault |
+| ReadReal | Plain(0) | 0.0 | f64(0) | "-" | Fault |
+| ReadReal | Plain(0) | 0.0 | f64(0) | "1 " | Fault |
+| ReadReal | Plain(0) | 0.0 | f64(0) | "1-2" | Fault |
+| ReadSingle | Plain(0) | 0.0 | f64(0) | "." | Fault |
+| ReadDouble | Plain(0) | 0.0 | f64(0) | "-.5" | Fault |
+| MidwayAtOnce | Plain(0) | 0.0 | f64(0) | "" | Gives(In32(1.0000001)) |
+| MidwayInTwo | Plain(0) | 0.0 | f64(0) | "" | Gives(In32(1.0)) |
 
 Reals as text.
 
 | body | n | x | d | t | result |
 |---|---|---|---|---|---|
-| WriteSample(Five) | Plain(to_big(0)) | 0.0 | to_f64(0) | "" | Gives(Wording("5.0")) |
-| WriteSample(TrailingZero) | Plain(to_big(0)) | 0.0 | to_f64(0) | "" | Gives(Wording("4.5")) |
-| WriteSample(LongTenth) | Plain(to_big(0)) | 0.0 | to_f64(0) | "" | Gives(Wording("0.1")) |
-| WriteSample(TenthAndFifth) | Plain(to_big(0)) | 0.0 | to_f64(0) | "" | Gives(Wording("0.30000000000000004")) |
-| WriteSample(ZeroBelowZero) | Plain(to_big(0)) | 0.0 | to_f64(0) | "" | Gives(Wording("-0.0")) |
-| WriteSample(VeryLarge) | Plain(to_big(0)) | 0.0 | to_f64(0) | "" | Gives(Wording("100000000000000000000000.0")) |
-| WriteSample(NarrowTenth) | Plain(to_big(0)) | 0.0 | to_f64(0) | "" | Gives(Wording("0.1")) |
-| WriteSample(NarrowTenthWidened) | Plain(to_big(0)) | 0.0 | to_f64(0) | "" | Gives(Wording("0.10000000149011612")) |
-| WriteSample(ExactQuotient) | Plain(to_big(0)) | 0.0 | to_f64(0) | "" | Gives(Wording("3")) |
-| WriteSample(InexactQuotient) | Plain(to_big(0)) | 0.0 | to_f64(0) | "" | Gives(Wording("3.5")) |
-| WriteSample(WholeReal) | Plain(to_big(0)) | 0.0 | to_f64(0) | "" | Gives(Wording("6.0")) |
+| WriteSample(Five) | Plain(0) | 0.0 | f64(0) | "" | Gives(Wording("5.0")) |
+| WriteSample(TrailingZero) | Plain(0) | 0.0 | f64(0) | "" | Gives(Wording("4.5")) |
+| WriteSample(LongTenth) | Plain(0) | 0.0 | f64(0) | "" | Gives(Wording("0.1")) |
+| WriteSample(TenthAndFifth) | Plain(0) | 0.0 | f64(0) | "" | Gives(Wording("0.30000000000000004")) |
+| WriteSample(ZeroBelowZero) | Plain(0) | 0.0 | f64(0) | "" | Gives(Wording("-0.0")) |
+| WriteSample(VeryLarge) | Plain(0) | 0.0 | f64(0) | "" | Gives(Wording("100000000000000000000000.0")) |
+| WriteSample(NarrowTenth) | Plain(0) | 0.0 | f64(0) | "" | Gives(Wording("0.1")) |
+| WriteSample(NarrowTenthWidened) | Plain(0) | 0.0 | f64(0) | "" | Gives(Wording("0.10000000149011612")) |
+| WriteSample(ExactQuotient) | Plain(0) | 0.0 | f64(0) | "" | Gives(Wording("3")) |
+| WriteSample(InexactQuotient) | Plain(0) | 0.0 | f64(0) | "" | Gives(Wording("3.5")) |
+| WriteSample(WholeReal) | Plain(0) | 0.0 | f64(0) | "" | Gives(Wording("6.0")) |
 
 The bits of a number, 32 and 64. One is exponent 127 in 32 bits and
 exponent 1023 in 64, with no fraction.
 
 | body | n | x | d | t | result |
 |---|---|---|---|---|---|
-| GiveInteger(SingleBits(X)) | Plain(to_big(0)) | 1.0 | to_f64(0) | "" | Gives(AnInteger("1065353216")) |
-| GiveInteger(SingleBits(X)) | Plain(to_big(0)) | -2.5 | to_f64(0) | "" | Gives(AnInteger("3223322624")) |
-| GiveInteger(DoubleBits(D)) | Plain(to_big(0)) | 0.0 | to_f64(1.0) | "" | Gives(AnInteger("4607182418800017408")) |
-| GiveInteger(DoubleBits(D)) | Plain(to_big(0)) | 0.0 | to_f64(1.5) | "" | Gives(AnInteger("4609434218613702656")) |
-| GiveInteger(DoubleBits(D)) | Plain(to_big(0)) | 0.0 | to_f64(-2.0) | "" | Gives(AnInteger("13835058055282163712")) |
-| GiveInteger(DoubleBits(D)) | Plain(to_big(0)) | 0.0 | to_f64(0) | "" | Gives(AnInteger("0")) |
-| GiveInteger(DoubleBits(D)) | Plain(to_big(0)) | 0.0 | to_f64(1) / to_f64(10) | "" | Gives(AnInteger("4591870180066957722")) |
-| GiveInteger(DoubleBits(Widened(X))) | Plain(to_big(0)) | 0.1 | to_f64(0) | "" | Gives(AnInteger("4591870180174331904")) |
-| GiveInteger(DoubleBits(Widened(X))) | Plain(to_big(0)) | 1.0 | to_f64(0) | "" | Gives(AnInteger("4607182418800017408")) |
+| GiveInteger(SingleBits(X)) | Plain(0) | 1.0 | f64(0) | "" | Gives(AnInteger("1065353216")) |
+| GiveInteger(SingleBits(X)) | Plain(0) | -2.5 | f64(0) | "" | Gives(AnInteger("3223322624")) |
+| GiveInteger(DoubleBits(D)) | Plain(0) | 0.0 | f64(1.0) | "" | Gives(AnInteger("4607182418800017408")) |
+| GiveInteger(DoubleBits(D)) | Plain(0) | 0.0 | f64(1.5) | "" | Gives(AnInteger("4609434218613702656")) |
+| GiveInteger(DoubleBits(D)) | Plain(0) | 0.0 | f64(-2.0) | "" | Gives(AnInteger("13835058055282163712")) |
+| GiveInteger(DoubleBits(D)) | Plain(0) | 0.0 | f64(0) | "" | Gives(AnInteger("0")) |
+| GiveInteger(DoubleBits(D)) | Plain(0) | 0.0 | f64(1) / f64(10) | "" | Gives(AnInteger("4591870180066957722")) |
+| GiveInteger(DoubleBits(Widened(X))) | Plain(0) | 0.1 | f64(0) | "" | Gives(AnInteger("4591870180174331904")) |
+| GiveInteger(DoubleBits(Widened(X))) | Plain(0) | 1.0 | f64(0) | "" | Gives(AnInteger("4607182418800017408")) |
 
 From bits to the number. An exponent of all ones is no number, and
 neither is an Integer that is not that many bits.
 
 | body | n | x | d | t | result |
 |---|---|---|---|---|---|
-| GiveSingle(SingleFrom(N)) | Packed(0, 127, 0) | 0.0 | to_f64(0) | "" | Gives(In32(1.0)) |
-| GiveSingle(SingleFrom(N)) | Plain(to_big(1069547520)) | 0.0 | to_f64(0) | "" | Gives(In32(1.5)) |
-| GiveSingle(SingleFrom(N)) | Packed(1, 255, 0) | 0.0 | to_f64(0) | "" | Fault |
-| GiveSingle(SingleFrom(N)) | Plain(to_big(4294967296)) | 0.0 | to_f64(0) | "" | Fault |
-| GiveSingle(SingleFrom(N)) | Plain(to_big(-1)) | 0.0 | to_f64(0) | "" | Fault |
-| GiveDouble(DoubleFrom(N)) | Stacked(0, 1023, 0) | 0.0 | to_f64(0) | "" | Gives(In64(to_f64(1.0))) |
-| GiveDouble(DoubleFrom(N)) | Stacked(1, 1024, 0) | 0.0 | to_f64(0) | "" | Gives(In64(to_f64(-2.0))) |
-| GiveDouble(DoubleFrom(N)) | Stacked(0, 1023, 2251799813685248) | 0.0 | to_f64(0) | "" | Gives(In64(to_f64(1.5))) |
-| GiveDouble(DoubleFrom(N)) | Plain(big_of("4591870180066957722")) | 0.0 | to_f64(0) | "" | Gives(In64(to_f64(1) / to_f64(10))) |
-| GiveDouble(DoubleFrom(N)) | Stacked(1, 0, 0) | 0.0 | to_f64(0) | "" | Gives(In64(-to_f64(0))) |
-| GiveDouble(DoubleFrom(N)) | Stacked(0, 2047, 0) | 0.0 | to_f64(0) | "" | Fault |
-| GiveDouble(DoubleFrom(N)) | Stacked(1, 2047, 5) | 0.0 | to_f64(0) | "" | Fault |
-| GiveDouble(DoubleFrom(N)) | Plain(to_big(-1)) | 0.0 | to_f64(0) | "" | Fault |
-| GiveDouble(DoubleFrom(N)) | Plain(big_of("18446744073709551616")) | 0.0 | to_f64(0) | "" | Fault |
-| GiveInteger(DoubleBits(DoubleFrom(N))) | Stacked(0, 0, 1) | 0.0 | to_f64(0) | "" | Gives(AnInteger("1")) |
-| GiveInteger(DoubleBits(DoubleFrom(N))) | Stacked(1, 0, 0) | 0.0 | to_f64(0) | "" | Gives(AnInteger("9223372036854775808")) |
-| GiveInteger(DoubleBits(DoubleFrom(N))) | Stacked(0, 2046, 4503599627370495) | 0.0 | to_f64(0) | "" | Gives(AnInteger("9218868437227405311")) |
-| GiveInteger(DoubleBits(DoubleFrom(N))) | Plain(big_of("18446744073709551615")) | 0.0 | to_f64(0) | "" | Fault |
+| GiveSingle(SingleFrom(N)) | Packed(0, 127, 0) | 0.0 | f64(0) | "" | Gives(In32(1.0)) |
+| GiveSingle(SingleFrom(N)) | Plain(1069547520) | 0.0 | f64(0) | "" | Gives(In32(1.5)) |
+| GiveSingle(SingleFrom(N)) | Packed(1, 255, 0) | 0.0 | f64(0) | "" | Fault |
+| GiveSingle(SingleFrom(N)) | Plain(4294967296) | 0.0 | f64(0) | "" | Fault |
+| GiveSingle(SingleFrom(N)) | Plain(-1) | 0.0 | f64(0) | "" | Fault |
+| GiveDouble(DoubleFrom(N)) | Stacked(0, 1023, 0) | 0.0 | f64(0) | "" | Gives(In64(f64(1.0))) |
+| GiveDouble(DoubleFrom(N)) | Stacked(1, 1024, 0) | 0.0 | f64(0) | "" | Gives(In64(f64(-2.0))) |
+| GiveDouble(DoubleFrom(N)) | Stacked(0, 1023, 2251799813685248) | 0.0 | f64(0) | "" | Gives(In64(f64(1.5))) |
+| GiveDouble(DoubleFrom(N)) | Plain(integer("4591870180066957722")) | 0.0 | f64(0) | "" | Gives(In64(f64(1) / f64(10))) |
+| GiveDouble(DoubleFrom(N)) | Stacked(1, 0, 0) | 0.0 | f64(0) | "" | Gives(In64(-f64(0))) |
+| GiveDouble(DoubleFrom(N)) | Stacked(0, 2047, 0) | 0.0 | f64(0) | "" | Fault |
+| GiveDouble(DoubleFrom(N)) | Stacked(1, 2047, 5) | 0.0 | f64(0) | "" | Fault |
+| GiveDouble(DoubleFrom(N)) | Plain(-1) | 0.0 | f64(0) | "" | Fault |
+| GiveDouble(DoubleFrom(N)) | Plain(integer("18446744073709551616")) | 0.0 | f64(0) | "" | Fault |
+| GiveInteger(DoubleBits(DoubleFrom(N))) | Stacked(0, 0, 1) | 0.0 | f64(0) | "" | Gives(AnInteger("1")) |
+| GiveInteger(DoubleBits(DoubleFrom(N))) | Stacked(1, 0, 0) | 0.0 | f64(0) | "" | Gives(AnInteger("9223372036854775808")) |
+| GiveInteger(DoubleBits(DoubleFrom(N))) | Stacked(0, 2046, 4503599627370495) | 0.0 | f64(0) | "" | Gives(AnInteger("9218868437227405311")) |
+| GiveInteger(DoubleBits(DoubleFrom(N))) | Plain(integer("18446744073709551615")) | 0.0 | f64(0) | "" | Fault |
 
 From one precision to the other. Widening changes nothing. Narrowing
 rounds, and is a fault from halfway past the largest number of 32 bits:
@@ -569,12 +569,12 @@ halfway point.
 
 | body | n | x | d | t | result |
 |---|---|---|---|---|---|
-| GiveDouble(Widened(X)) | Plain(to_big(0)) | 1.5 | to_f64(0) | "" | Gives(In64(to_f64(1.5))) |
-| GiveSingle(Narrowed(D)) | Plain(to_big(0)) | 0.0 | to_f64(1) / to_f64(10) | "" | Gives(In32(0.1)) |
-| GiveSingle(Narrowed(DoubleFrom(N))) | Stacked(0, 1150, 4503599358935039) | 0.0 | to_f64(0) | "" | Gives(In32(340282350000000000000000000000000000000.0)) |
-| GiveSingle(Narrowed(DoubleFrom(N))) | Stacked(0, 1150, 4503599358935040) | 0.0 | to_f64(0) | "" | Fault |
-| GiveSingle(Narrowed(DoubleFrom(N))) | Stacked(1, 1150, 4503599358935040) | 0.0 | to_f64(0) | "" | Fault |
-| GiveSingle(Narrowed(DoubleFrom(N))) | Stacked(0, 1151, 0) | 0.0 | to_f64(0) | "" | Fault |
+| GiveDouble(Widened(X)) | Plain(0) | 1.5 | f64(0) | "" | Gives(In64(f64(1.5))) |
+| GiveSingle(Narrowed(D)) | Plain(0) | 0.0 | f64(1) / f64(10) | "" | Gives(In32(0.1)) |
+| GiveSingle(Narrowed(DoubleFrom(N))) | Stacked(0, 1150, 4503599358935039) | 0.0 | f64(0) | "" | Gives(In32(340282350000000000000000000000000000000.0)) |
+| GiveSingle(Narrowed(DoubleFrom(N))) | Stacked(0, 1150, 4503599358935040) | 0.0 | f64(0) | "" | Fault |
+| GiveSingle(Narrowed(DoubleFrom(N))) | Stacked(1, 1150, 4503599358935040) | 0.0 | f64(0) | "" | Fault |
+| GiveSingle(Narrowed(DoubleFrom(N))) | Stacked(0, 1151, 0) | 0.0 | f64(0) | "" | Fault |
 
 ## What always holds
 
@@ -584,15 +584,15 @@ is the number it was.
 
 ```spec
 define there_and_back(w: Whole) -> Outcome
-  = conversion_outcome(GiveInteger(DoubleBits(DoubleFrom(N))), w, 0.0, to_f64(0), "")
+  = conversion_outcome(GiveInteger(DoubleBits(DoubleFrom(N))), w, 0.0, f64(0), "")
 
 property for all sign: Bit, exponent: Wide, fraction: Long:
   there_and_back(Stacked(sign, exponent, fraction))
   == (if exponent == 2047 then Fault
-      else Gives(AnInteger(to_text(integer_of(Stacked(sign, exponent, fraction))))))
+      else Gives(AnInteger(text(integer_of(Stacked(sign, exponent, fraction))))))
 
 property for all d: f64:
-  conversion_outcome(GiveDouble(DoubleFrom(DoubleBits(D))), Plain(to_big(0)), 0.0, d, "") == Gives(In64(d))
+  conversion_outcome(GiveDouble(DoubleFrom(DoubleBits(D))), Plain(0), 0.0, d, "") == Gives(In64(d))
 ```
 
 A number of 32 bits widened and narrowed again is the number it was, and
@@ -600,15 +600,15 @@ its 64 bits end in 29 zeros.
 
 ```spec
 property for all x: Single:
-  conversion_outcome(GiveSingle(Narrowed(Widened(X))), Plain(to_big(0)), x, to_f64(0), "") == Gives(In32(x))
+  conversion_outcome(GiveSingle(Narrowed(Widened(X))), Plain(0), x, f64(0), "") == Gives(In32(x))
 
 define ends_in_zeros(o: Outcome) -> bool
   = match o
-      | Gives(AnInteger(digits)) -> len(digits) > 0 and all_digits(digits) and big_of(digits) % to_big(536870912) == to_big(0)
+      | Gives(AnInteger(digits)) -> len(digits) > 0 and all_digits(digits) and integer(digits) rem 536870912 == 0
       | else                     -> false
 
 property for all x: Single:
-  ends_in_zeros(conversion_outcome(GiveInteger(DoubleBits(Widened(X))), Plain(to_big(0)), x, to_f64(0), ""))
+  ends_in_zeros(conversion_outcome(GiveInteger(DoubleBits(Widened(X))), Plain(0), x, f64(0), ""))
 ```
 
 There is a nearest number of 32 bits exactly when the size is below the
@@ -617,10 +617,10 @@ place of asking whether a number fits.
 
 ```spec
 define halfway_past() -> f64
-  = to_f64(340282350000000000000000000000000000000.0) + two_to(103)
+  = f64(f32(340282350000000000000000000000000000000.0)) + two_to(103)
 
 property for all d: f64:
-  (conversion_outcome(GiveSingle(Narrowed(D)), Plain(to_big(0)), 0.0, d, "") == Fault)
+  (conversion_outcome(GiveSingle(Narrowed(D)), Plain(0), 0.0, d, "") == Fault)
   == (abs(d) >= halfway_past())
 ```
 
@@ -629,11 +629,11 @@ Real and as 64 bits gives the same number.
 
 ```spec
 property for all n: Whole:
-  conversion_outcome(WriteAndRead, n, 0.0, to_f64(0), "") == Gives(AnInteger(to_text(integer_of(n))))
+  conversion_outcome(WriteAndRead, n, 0.0, f64(0), "") == Gives(AnInteger(text(integer_of(n))))
 
 property for all t: Spelled:
-  conversion_outcome(ReadReal, Plain(to_big(0)), 0.0, to_f64(0), t)
-  == conversion_outcome(ReadDouble, Plain(to_big(0)), 0.0, to_f64(0), t)
+  conversion_outcome(ReadReal, Plain(0), 0.0, f64(0), t)
+  == conversion_outcome(ReadDouble, Plain(0), 0.0, f64(0), t)
 ```
 
 ## What the checker accepts
@@ -832,9 +832,9 @@ requirement conversion_accepted(trial: Trial) -> bool
   a text that says a number too large for any Real is not asked. It is a
   fault, as there is no Real nearest to it; and a text too large for 32
   bits read straight into them is a fault in the same way.
-- The bits of the zero below zero when it arrives as an argument, for
-  the reason the bits file gives. They are checked where it is made
-  inside the spec, from the Integer with only its top bit set.
+- The bits of the zero below zero when it arrives as an argument. The
+  bits file checks them for 32 bits. Here they are checked where it is
+  made inside the spec, from the Integer with only its top bit set.
 - What the checker says when it refuses a spec. Only that it does.
 
 ## Open questions

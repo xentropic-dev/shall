@@ -2,7 +2,7 @@
 A case that names its values
 ================================================================================
 
-term State: Reading(words: list of text, line: int) | Done
+term State: Reading(words: list of text, line: integer) | Done
 
 --------------------------------------------------------------------------------
 
@@ -26,7 +26,7 @@ term State: Reading(words: list of text, line: int) | Done
 Reading a field
 ================================================================================
 
-define h(s: Nest) -> int = -s.p.a + o().y
+define h(s: Nest) -> integer = -s.p.a + o().y
 
 --------------------------------------------------------------------------------
 
@@ -131,7 +131,7 @@ example f(p with a = 1, 2) = (s with p = s.p with a = 0).p
 A definition with a condition
 ================================================================================
 
-define digit_at(digits: text, place: int) -> int
+define digit_at(digits: text, place: integer) -> integer
   where 0 <= place and place < len(digits)
   = code(char_at(digits, place)) - code("0")
 

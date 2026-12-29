@@ -7,7 +7,7 @@ along with one or two of them changed each time, needs names.
 A case may name its values. Each name is a field:
 
 ```
-term State: Reading(spec: list of text, fence: Fence, line: int)
+term State: Reading(spec: list of text, fence: Fence, line: integer)
 ```
 
 A field is read with a dot, and a copy with some fields changed is made
@@ -32,10 +32,10 @@ and the evaluator.
 Every spec here has the same outline, with the body left open:
 
 ```
-term Pair: Both(a: int, b: int)
-term Nest: Wrap(p: Pair, a: int)
+term Pair: Both(a: integer, b: integer)
+term Nest: Wrap(p: Pair, a: integer)
 
-requirement f(p: Pair, s: Nest) -> int
+requirement f(p: Pair, s: Nest) -> integer
   = BODY
 ```
 
@@ -44,12 +44,12 @@ of a parameter. Neither is a clash: a field name only means something
 after a dot or after the word with, and which field it is depends on the
 term of the value in front.
 
-The body is an int. Expressions that give a pair and expressions that
+The body is an Integer. Expressions that give a pair and expressions that
 give a nest are terms of their own, so a tree can only be built with the
 right kind in each place.
 
 ```spec
-term Small: int, 0..5
+term Small: integer, 0..5
 
 term IntExpr:
   | Num(Small)
@@ -77,7 +77,7 @@ term NestExpr:
   | Swallow(NestExpr, PairExpr, IntExpr, IntExpr)
 ```
 
-`OneOver` is one divided by an int, which is a fault when the int is
+`OneOver` is one divided by an Integer, which is a fault when the Integer is
 zero. `First` takes
 a pair apart with a `match`, by position. `Swallow` is one copy written
 inside another without parentheses of its own; what that means is said
@@ -89,8 +89,8 @@ copy bind. A copy is always written inside parentheses.
 ```spec
 define int_text(e: IntExpr) -> text
   = match e
-      | Num(v)     -> to_text(v)
-      | OneOver(x) -> "(1 / (" ++ int_text(x) ++ "))"
+      | Num(v)     -> text(v)
+      | OneOver(x) -> "(1 quot (" ++ int_text(x) ++ "))"
       | PairA(x)   -> pair_text(x) ++ ".a"
       | PairB(x)   -> pair_text(x) ++ ".b"
       | NestA(x)   -> nest_text(x) ++ ".a"
@@ -118,10 +118,10 @@ define nest_text(e: NestExpr) -> text
              ++ " with b = " ++ int_text(v) ++ ", a = " ++ int_text(w) ++ ")"
 
 requirement field_source(body: IntExpr) -> text
-  = "term Pair: Both(a: int, b: int)\n"
-    ++ "term Nest: Wrap(p: Pair, a: int)\n"
+  = "term Pair: Both(a: integer, b: integer)\n"
+    ++ "term Nest: Wrap(p: Pair, a: integer)\n"
     ++ "\n"
-    ++ "requirement f(p: Pair, s: Nest) -> int\n"
+    ++ "requirement f(p: Pair, s: Nest) -> integer\n"
     ++ "  = " ++ int_text(body) ++ "\n"
 ```
 
@@ -133,23 +133,23 @@ example int_text(PairB(WithA(P, Plus(PairB(P), Num(3))))) = "(p with a = p.b + 3
 example int_text(PairA(WithBA(P, Num(0), Num(5)))) = "(p with b = 0, a = 5).a"
 example int_text(PairA(NestP(WithP(S, WithA(NestP(S), Num(0)))))) = "(s with p = (s.p with a = 0)).p.a"
 example int_text(NestA(Swallow(S, P, Num(0), Num(4)))) = "(s with p = p with b = 0, a = 4).a"
-example int_text(NestA(MakeNest(WithB(P, OneOver(Num(0))), First(P)))) = "Wrap((p with b = (1 / (0))), (match p | Both(m, n) -> m)).a"
-example int_text(OneOver(Plus(PairA(P), Num(1)))) = "(1 / (p.a + 1))"
+example int_text(NestA(MakeNest(WithB(P, OneOver(Num(0))), First(P)))) = "Wrap((p with b = (1 quot (0))), (match p | Both(m, n) -> m)).a"
+example int_text(OneOver(Plus(PairA(P), Num(1)))) = "(1 quot (p.a + 1))"
 
 example field_source(PairA(P))
-  = "term Pair: Both(a: int, b: int)\nterm Nest: Wrap(p: Pair, a: int)\n\nrequirement f(p: Pair, s: Nest) -> int\n  = p.a\n"
+  = "term Pair: Both(a: integer, b: integer)\nterm Nest: Wrap(p: Pair, a: integer)\n\nrequirement f(p: Pair, s: Nest) -> integer\n  = p.a\n"
 ```
 
 ## The answer to a question
 
 A question is f asked with a pair and a nest. It is given here as five
-small ints: p is `Both(a, b)` and s is `Wrap(Both(c, d), e)`. The tool
+small Integers: p is `Both(a, b)` and s is `Wrap(Both(c, d), e)`. The tool
 is given the source that `field_source` gives, and asked for f of those
 two values. Every such spec is sound, so the answer is either a value or
 a fault.
 
 ```spec
-term Outcome: Fault | Gives(int)
+term Outcome: Fault | Gives(integer)
 ```
 
 The rules:
@@ -183,20 +183,20 @@ meets a fault. `int_worth`, `pair_worth` and `nest_worth` give its value
 when it does not. The two arguments travel together as a `Given`.
 
 ```spec
-term PairValue: VBoth(int, int)
-term NestValue: VWrap(PairValue, int)
+term PairValue: VBoth(integer, integer)
+term NestValue: VWrap(PairValue, integer)
 term Given:     Asked(PairValue, NestValue)
 
-define a_of(v: PairValue) -> int
+define a_of(v: PairValue) -> integer
   = match v | VBoth(x, y) -> x
 
-define b_of(v: PairValue) -> int
+define b_of(v: PairValue) -> integer
   = match v | VBoth(x, y) -> y
 
 define p_of(v: NestValue) -> PairValue
   = match v | VWrap(x, y) -> x
 
-define nest_a_of(v: NestValue) -> int
+define nest_a_of(v: NestValue) -> integer
   = match v | VWrap(x, y) -> y
 
 define int_wrong(e: IntExpr, g: Given) -> bool
@@ -209,10 +209,10 @@ define int_wrong(e: IntExpr, g: Given) -> bool
       | Plus(x, y) -> int_wrong(x, g) or int_wrong(y, g)
       | First(x)   -> pair_wrong(x, g)
 
-define int_worth(e: IntExpr, g: Given) -> int
+define int_worth(e: IntExpr, g: Given) -> integer
   = match e
       | Num(v)     -> v
-      | OneOver(x) -> if int_worth(x, g) == 0 then 0 else 1 / int_worth(x, g)
+      | OneOver(x) -> if int_worth(x, g) == 0 then 0 else 1 quot int_worth(x, g)
       | PairA(x)   -> a_of(pair_worth(x, g))
       | PairB(x)   -> b_of(pair_worth(x, g))
       | NestA(x)   -> nest_a_of(nest_worth(x, g))
@@ -342,8 +342,8 @@ the nest keeps its own a.
 | PairB(NestP(Swallow(S, P, Num(0), Num(4)))) | 1 | 2 | 3 | 4 | 5 | Gives(0) |
 
 Everything written is worked out, read or not:
-`(p with a = (1 / (0))).b`, `(p with a = (1 / (p.a))).b`,
-`(s with p = (p with a = (1 / (0)))).a`, and `Both(1, (1 / (0))).a`.
+`(p with a = (1 quot (0))).b`, `(p with a = (1 quot (p.a))).b`,
+`(s with p = (p with a = (1 quot (0)))).a`, and `Both(1, (1 quot (0))).a`.
 
 | body | a | b | c | d | e | result |
 |---|---|---|---|---|---|---|
@@ -400,8 +400,8 @@ whether it is one.
 Most trials start with one of these two lines.
 
 ```
-term Point: At(x: int, y: int)
-term Shape: Dot | Box(side: int)
+term Point: At(x: integer, y: integer)
+term Shape: Dot | Box(side: integer)
 ```
 
 The rules:
@@ -416,7 +416,7 @@ The rules:
   way in.
 - The field after a dot, and each field of a copy, must be a field of
   that one case. A value that is not of such a term has no fields: an
-  int, a list, a case with values that are not named.
+  Integer, a list, a case with values that are not named.
 - A copy gives at least one field, and none twice. Each new value has
   the type of its field. As where a case is built, the limits of a
   field's term are not looked at here; they are checked when the value
@@ -458,39 +458,39 @@ term Trial:
   | WithAsName
 
 define point(rest: text) -> text
-  = "term Point: At(x: int, y: int)\n" ++ rest ++ "\n"
+  = "term Point: At(x: integer, y: integer)\n" ++ rest ++ "\n"
 
 define shape(rest: text) -> text
-  = "term Shape: Dot | Box(side: int)\n" ++ rest ++ "\n"
+  = "term Shape: Dot | Box(side: integer)\n" ++ rest ++ "\n"
 
 requirement field_trial(trial: Trial) -> text
   = match trial
-      | ReadField           -> point("define h(p: Point) -> int = p.x + p.y")
-      | ReadSpaced          -> point("define h(p: Point) -> int = p . x + p .y + p. x")
-      | ReadSameAsParameter -> point("define h(x: Point) -> int = x.x")
-      | ReadFromCall        -> point("define o() -> Point = At(1, 2)\ndefine h() -> int = o().y")
+      | ReadField           -> point("define h(p: Point) -> integer = p.x + p.y")
+      | ReadSpaced          -> point("define h(p: Point) -> integer = p . x + p .y + p. x")
+      | ReadSameAsParameter -> point("define h(x: Point) -> integer = x.x")
+      | ReadFromCall        -> point("define o() -> Point = At(1, 2)\ndefine h() -> integer = o().y")
       | CopyField           -> point("define h(p: Point) -> Point = p with y = p.x")
-      | CopyPastLimit       -> "term Digit: int, 0..9\nterm Code: Key(d: Digit)\ndefine h(k: Code) -> Code = k with d = 12\n"
-      | NamedInSeveralCases -> shape("define h(s: Shape) -> int = match s | Dot -> 0 | Box(n) -> n")
-      | UnknownField        -> point("define h(p: Point) -> int = p.z")
-      | FieldOfAnotherTerm  -> point("term Size: Wide(w: int)\ndefine h(p: Point) -> int = p.w")
-      | FieldNotNamed       -> "term Point: At(int, int)\ndefine h(p: Point) -> int = p.x\n"
-      | FieldOfSeveralCases -> shape("define h(s: Shape) -> int = s.side")
-      | FieldOfInt          -> point("define h(i: int) -> int = i.x")
-      | FieldOfList         -> point("define h(l: list of Point) -> int = l.x")
-      | FieldIsNumber       -> point("define h(p: Point) -> int = p.0")
-      | PartlyNamed         -> "term Point: At(x: int, int)\n"
-      | NamedTwice          -> "term Point: At(x: int, x: int)\n"
-      | ReservedField       -> "term Point: At(if: int, y: int)\n"
+      | CopyPastLimit       -> "term Digit: integer, 0..9\nterm Code: Key(d: Digit)\ndefine h(k: Code) -> Code = k with d = 12\n"
+      | NamedInSeveralCases -> shape("define h(s: Shape) -> integer = match s | Dot -> 0 | Box(n) -> n")
+      | UnknownField        -> point("define h(p: Point) -> integer = p.z")
+      | FieldOfAnotherTerm  -> point("term Size: Wide(w: integer)\ndefine h(p: Point) -> integer = p.w")
+      | FieldNotNamed       -> "term Point: At(integer, integer)\ndefine h(p: Point) -> integer = p.x\n"
+      | FieldOfSeveralCases -> shape("define h(s: Shape) -> integer = s.side")
+      | FieldOfInt          -> point("define h(i: integer) -> integer = i.x")
+      | FieldOfList         -> point("define h(l: list of Point) -> integer = l.x")
+      | FieldIsNumber       -> point("define h(p: Point) -> integer = p.0")
+      | PartlyNamed         -> "term Point: At(x: integer, integer)\n"
+      | NamedTwice          -> "term Point: At(x: integer, x: integer)\n"
+      | ReservedField       -> "term Point: At(if: integer, y: integer)\n"
       | CopyUnknownField    -> point("define h(p: Point) -> Point = p with z = 1")
       | CopyFieldTwice      -> point("define h(p: Point) -> Point = p with x = 1, x = 2")
       | CopyWrongType       -> point("define h(p: Point) -> Point = p with x = true")
       | CopyNothing         -> point("define h(p: Point) -> Point = p with")
       | CopyOfSeveralCases  -> shape("define h(s: Shape) -> Shape = s with side = 1")
-      | CopyOfInt           -> point("define h(i: int) -> int = i with x = 1")
+      | CopyOfInt           -> point("define h(i: integer) -> integer = i with x = 1")
       | BuiltByName         -> point("define h() -> Point = At(x: 1, y: 2)")
-      | MatchedByName       -> point("define h(p: Point) -> int = match p | At(x: v, y: w) -> v")
-      | WithAsName          -> point("define h(with: int) -> int = with")
+      | MatchedByName       -> point("define h(p: Point) -> integer = match p | At(x: v, y: w) -> v")
+      | WithAsName          -> point("define h(with: integer) -> integer = with")
 
 requirement field_accepted(trial: Trial) -> bool
   = match trial
@@ -505,8 +505,8 @@ requirement field_accepted(trial: Trial) -> bool
 ```
 
 ```spec
-example field_trial(ReadField) = "term Point: At(x: int, y: int)\ndefine h(p: Point) -> int = p.x + p.y\n"
-example field_trial(FieldOfSeveralCases) = "term Shape: Dot | Box(side: int)\ndefine h(s: Shape) -> int = s.side\n"
+example field_trial(ReadField) = "term Point: At(x: integer, y: integer)\ndefine h(p: Point) -> integer = p.x + p.y\n"
+example field_trial(FieldOfSeveralCases) = "term Shape: Dot | Box(side: integer)\ndefine h(s: Shape) -> integer = s.side\n"
 
 example field_accepted(ReadField) = true
 example field_accepted(ReadSpaced) = true
@@ -529,19 +529,19 @@ spelling belongs. Until that file says so, this is what is meant:
 
 - A dot on its own is a symbol. Two dots are still the range symbol, and
   the longest symbol that fits is still the one taken, so `p.a..5` is a
-  name, a dot, a name, the range symbol and an int.
+  name, a dot, a name, the range symbol and an Integer.
 - A dot with a digit on both sides is still part of a float: `1.5` is
   one float, and `p.x1.5` is a name, a dot, the name x1, a dot and an
-  int.
-- A number, a dot and a name, as in `1.a` or `1 .a`, are an int, a dot
+  Integer.
+- A number, a dot and a name, as in `1.a` or `1 .a`, are an Integer, a dot
   and a name. The tokenizer accepts that, and the checker refuses it,
-  because an int has no fields. `1.` and `.5` are likewise an int and a
-  dot, and a dot and an int, which the parser refuses. They used to be
+  because an Integer has no fields. `1.` and `.5` are likewise an Integer and a
+  dot, and a dot and an Integer, which the parser refuses. They used to be
   failures of the tokenizer.
 
 Also not checked:
 
-- Fields of any type but int and one term, and terms with more than two
+- Fields of any type but Integer and one term, and terms with more than two
   fields.
 - That a value copied past the limits of a field's term is a fault once
   it is handed to a requirement or given back by one.

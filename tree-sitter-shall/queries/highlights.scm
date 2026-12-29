@@ -35,6 +35,11 @@
   "or"
   "not"
   "implies"
+  "div"
+  "mod"
+  "quot"
+  "rem"
+  "within"
 ] @keyword.operator
 
 [
@@ -93,17 +98,15 @@
 
 ((call function: (identifier) @function.builtin)
   (#any-of? @function.builtin
-    "floor" "ceil" "trunc" "to_f32" "to_text" "min" "max" "abs" "sqrt" "len"
+    "floor" "ceil" "trunc" "round" "min" "max" "abs" "sqrt" "len"
     "at" "char_at" "slice" "starts_with" "ends_with" "contains" "code" "char"
-    "f32_of" "fits_f32" "f32_from_bits" "bits_of" "to_big" "big_of" "to_int"
-    "fits_int" "to_f64"))
+    "bits" "f32_from_bits" "f64_from_bits"))
 
 ((call function: (identifier) @function.call)
   (#not-any-of? @function.call
-    "floor" "ceil" "trunc" "to_f32" "to_text" "min" "max" "abs" "sqrt" "len"
+    "floor" "ceil" "trunc" "round" "min" "max" "abs" "sqrt" "len"
     "at" "char_at" "slice" "starts_with" "ends_with" "contains" "code" "char"
-    "f32_of" "fits_f32" "f32_from_bits" "bits_of" "to_big" "big_of" "to_int"
-    "fits_int" "to_f64"))
+    "bits" "f32_from_bits" "f64_from_bits"))
 
 (parameter name: (identifier) @variable.parameter)
 (let_expression name: (identifier) @variable)

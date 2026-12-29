@@ -63,8 +63,22 @@ fn times_small(a: &[u32], by: u64) -> Vec<u32> {
         out.push((column % PLACE) as u32);
         carry = column / PLACE;
     }
-    if carry > 0 {
-        out.push(carry as u32);
+    // What is carried past the last place can be more than one place holds.
+    while carry > 0 {
+        out.push((carry % PLACE) as u32);
+        carry /= PLACE;
+    }
+    trimmed(out)
+}
+
+/// A size divided by a small number, rounded down. `by` is at most 2^32.
+fn divided_small(a: &[u32], by: u64) -> Vec<u32> {
+    let mut out = vec![0u32; a.len()];
+    let mut left = 0u64;
+    for i in (0..a.len()).rev() {
+        let column = left * PLACE + a[i] as u64;
+        out[i] = (column / by) as u32;
+        left = column % by;
     }
     trimmed(out)
 }
@@ -154,6 +168,41 @@ impl Big {
 
     pub fn is_zero(&self) -> bool {
         self.size.is_empty()
+    }
+
+    pub fn is_negative(&self) -> bool {
+        self.negative
+    }
+
+    pub fn is_odd(&self) -> bool {
+        self.size.first().is_some_and(|place| place % 2 == 1)
+    }
+
+    /// How many binary digits the size takes: 0 for zero, 1 for one, 2 for two and three.
+    pub fn bit_length(&self) -> u64 {
+        let mut rest = self.size.clone();
+        let mut bits = 0;
+        loop {
+            // Two places are below 2^60, so they fit one machine number.
+            if rest.len() <= 2 {
+                let top = rest.iter().rev().fold(0u64, |n, place| n * PLACE + *place as u64);
+                return bits + (64 - top.leading_zeros() as u64);
+            }
+            rest = divided_small(&rest, 1 << 32);
+            bits += 32;
+        }
+    }
+
+    /// This number times two to the power `bits`.
+    pub fn shifted(&self, bits: u64) -> Big {
+        let mut size = self.size.clone();
+        let mut left = bits;
+        while left > 0 {
+            let step = left.min(32);
+            size = times_small(&size, 1 << step);
+            left -= step;
+        }
+        Big::new(self.negative, size)
     }
 
     pub fn opposite(&self) -> Big {

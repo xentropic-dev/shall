@@ -14,16 +14,16 @@ Every requirement here is written in Shall.
 Every spec here has the same outline, with a few parts left open:
 
 ```
-term Size: int, LOW..HIGH
-term Fuel: int, 0..3
+term Size: i64, LOW..HIGH
+term Fuel: i64, 0..3
 term Word: text, 0..2 chars of "LETTERS"
 term Words: list of Word, 0..2 items
 term Shape: Dot | Box(Size) | Pair(Shape, Shape)
 
-define g(n: int, s: Shape, w: Words, fuel: Fuel) -> Size
+define g(n: i64, s: Shape, w: Words, fuel: Fuel) -> Size
   = let k = n in let l = s in let r = s in G_BODY
 
-requirement f(n: Size, s: Shape, w: Words, fuel: Fuel) -> int
+requirement f(n: Size, s: Shape, w: Words, fuel: Fuel) -> i64
   = let k = n in let l = s in let r = s in F_BODY
 ```
 
@@ -32,11 +32,16 @@ flaw, and the two bodies. The names k, l and r start out as n, s and s,
 so that a body may use them anywhere; a `match` gives them new meanings
 inside its branches.
 
+Every number in the spec is an `i64`, an Integer held in 64 bits, so
+that a number too large for 64 bits is a fault. A written number and a
+length are plain Integers of any size, so each is handed to `i64` where
+it is written.
+
 ```spec
-term Small:   int, 0..9
-term Fuel:    int, 0..3
-term Low:     int, 0..1
-term High:    int, 7..9
+term Small:   i64, 0..9
+term Fuel:    i64, 0..3
+term Low:     i64, 0..1
+term High:    i64, 7..9
 term Letters: text, 1..2 chars of "ab"
 
 term IntExpr:
@@ -82,7 +87,7 @@ the words unchanged and one less fuel.
 ```spec
 define int_text(e: IntExpr) -> text
   = match e
-      | Lit(v)      -> to_text(v)
+      | Lit(v)      -> "i64(" ++ text(v) ++ ")"
       | N           -> "n"
       | K           -> "k"
       | FuelLeft    -> "fuel"
@@ -92,7 +97,7 @@ define int_text(e: IntExpr) -> text
       | Pick(c, a, b)
           -> "(if " ++ bool_text(c) ++ " then " ++ int_text(a) ++ " else " ++ int_text(b) ++ ")"
       | CallG(a, s) -> "g(" ++ int_text(a) ++ ", " ++ shape_text(s) ++ ", w, fuel - 1)"
-      | WordLen(a)  -> "len(at(w, " ++ int_text(a) ++ "))"
+      | WordLen(a)  -> "i64(len(at(w, " ++ int_text(a) ++ ")))"
       | Match(s, dot, box, pair)
           -> "(match " ++ shape_text(s) ++ " | Dot -> " ++ int_text(dot)
              ++ " | Box(k) -> " ++ int_text(box)
@@ -119,7 +124,7 @@ define bool_text(e: BoolExpr) -> text
 
 define flawed(flaw: Small, body: text) -> text
   = if flaw == 4 then "(" ++ body ++ " + q)"
-    else if flaw == 6 then "(" ++ body ++ " + (match s | Dot -> 0))"
+    else if flaw == 6 then "(" ++ body ++ " + (match s | Dot -> i64(0)))"
     else body
 
 define named(body: text) -> text
@@ -128,25 +133,25 @@ define named(body: text) -> text
 requirement source(program: Program) -> text
   = match program
       | Spec(low, high, letters, flaw, f_body, g_body)
-          -> "term Size: int, " ++ to_text(low) ++ ".." ++ to_text(high) ++ "\n"
-             ++ "term Fuel: int, 0..3\n"
+          -> "term Size: i64, " ++ text(low) ++ ".." ++ text(high) ++ "\n"
+             ++ "term Fuel: i64, 0..3\n"
              ++ "term Word: text, 0..2 chars of \"" ++ letters ++ "\"\n"
              ++ "term Words: list of Word, 0..2 items\n"
              ++ "term Shape: Dot | Box(Size) | Pair(Shape, Shape)\n"
              ++ "\n"
-             ++ "define g(n: int, s: Shape, w: Words, fuel: Fuel) -> Size\n"
+             ++ "define g(n: i64, s: Shape, w: Words, fuel: Fuel) -> Size\n"
              ++ named(int_text(g_body))
              ++ "\n"
-             ++ "requirement f(n: Size, s: Shape, w: Words, fuel: Fuel) -> int\n"
+             ++ "requirement f(n: Size, s: Shape, w: Words, fuel: Fuel) -> i64\n"
              ++ named(flawed(flaw, int_text(f_body)))
 ```
 
 ```spec
 example source(Spec(1, 8, "ab", 5, Plus(N, Lit(2)), K))
-  = "term Size: int, 1..8\nterm Fuel: int, 0..3\nterm Word: text, 0..2 chars of \"ab\"\nterm Words: list of Word, 0..2 items\nterm Shape: Dot | Box(Size) | Pair(Shape, Shape)\n\ndefine g(n: int, s: Shape, w: Words, fuel: Fuel) -> Size\n  = let k = n in let l = s in let r = s in k\n\nrequirement f(n: Size, s: Shape, w: Words, fuel: Fuel) -> int\n  = let k = n in let l = s in let r = s in (n + 2)\n"
+  = "term Size: i64, 1..8\nterm Fuel: i64, 0..3\nterm Word: text, 0..2 chars of \"ab\"\nterm Words: list of Word, 0..2 items\nterm Shape: Dot | Box(Size) | Pair(Shape, Shape)\n\ndefine g(n: i64, s: Shape, w: Words, fuel: Fuel) -> Size\n  = let k = n in let l = s in let r = s in k\n\nrequirement f(n: Size, s: Shape, w: Words, fuel: Fuel) -> i64\n  = let k = n in let l = s in let r = s in (n + i64(2))\n"
 
 example source(Spec(0, 9, "a", 4, N, N))
-  = "term Size: int, 0..9\nterm Fuel: int, 0..3\nterm Word: text, 0..2 chars of \"a\"\nterm Words: list of Word, 0..2 items\nterm Shape: Dot | Box(Size) | Pair(Shape, Shape)\n\ndefine g(n: int, s: Shape, w: Words, fuel: Fuel) -> Size\n  = let k = n in let l = s in let r = s in n\n\nrequirement f(n: Size, s: Shape, w: Words, fuel: Fuel) -> int\n  = let k = n in let l = s in let r = s in (n + q)\n"
+  = "term Size: i64, 0..9\nterm Fuel: i64, 0..3\nterm Word: text, 0..2 chars of \"a\"\nterm Words: list of Word, 0..2 items\nterm Shape: Dot | Box(Size) | Pair(Shape, Shape)\n\ndefine g(n: i64, s: Shape, w: Words, fuel: Fuel) -> Size\n  = let k = n in let l = s in let r = s in n\n\nrequirement f(n: Size, s: Shape, w: Words, fuel: Fuel) -> i64\n  = let k = n in let l = s in let r = s in (n + q)\n"
 ```
 
 ## The answer to a question
@@ -161,7 +166,7 @@ term Samples: list of Sample, 0..3 items
 
 term ShapeValue: VDot | VBox(Small) | VPair(ShapeValue, ShapeValue)
 
-term Outcome: Refused | Rejected | Fault | Gives(int)
+term Outcome: Refused | Rejected | Fault | Gives(i64)
 ```
 
 The answer is the first of these that applies.
@@ -192,7 +197,7 @@ answer is worked out may hold a box of any size, so a `Shape` is a term
 of its own, and `given_shape` is the shape that was given as one.
 
 ```spec
-term Shape: Dot | Box(int) | Pair(Shape, Shape)
+term Shape: Dot | Box(i64) | Pair(Shape, Shape)
 
 define given_shape(s: ShapeValue) -> Shape
   = match s
@@ -200,7 +205,7 @@ define given_shape(s: ShapeValue) -> Shape
       | VBox(size)  -> Box(size)
       | VPair(a, b) -> Pair(given_shape(a), given_shape(b))
 
-define size_fits(program: Program, size: int) -> bool
+define size_fits(program: Program, size: i64) -> bool
   = program.low <= size and size <= program.high
 
 define shape_fits(program: Program, shape: Shape) -> bool
@@ -216,7 +221,7 @@ define spelled(letters: Letters, word: text) -> bool
         and spelled(letters, slice(word, 1, len(word))))
 
 -- Whether every word from a place on is short enough and spelled with the letters.
-define words_spelled(letters: Letters, w: Samples, place: int) -> bool
+define words_spelled(letters: Letters, w: Samples, place: i64) -> bool
   where 0 <= place and place <= len(w)
   = place == len(w)
     or (len(at(w, place)) <= 2
@@ -226,7 +231,7 @@ define words_spelled(letters: Letters, w: Samples, place: int) -> bool
 define words_fit(program: Program, w: Samples) -> bool
   = len(w) <= 2 and words_spelled(program.letters, w, 0)
 
-define accepted(program: Program, n: int, s: Shape, w: Samples) -> bool
+define accepted(program: Program, n: i64, s: Shape, w: Samples) -> bool
   = size_fits(program, n) and shape_fits(program, s) and words_fit(program, w)
 ```
 
@@ -257,7 +262,7 @@ part went wrong, and whatever needs a part that went wrong goes wrong
 too. There is one such result for each kind of value.
 
 ```spec
-term NumberResult: Number(int) | NoNumber
+term NumberResult: Number(i64) | NoNumber
 term ShapeResult:  Shaped(Shape) | NoShape
 term TruthResult:  Truth(bool) | NoTruth
 ```
@@ -272,9 +277,9 @@ integers. Each asks whether its answer fits before working it out, and
 the question itself never leaves the range.
 
 ```spec
-define most() -> int = 9223372036854775807
+define most() -> i64 = 9223372036854775807
 
-define least() -> int = 0 - most() - 1
+define least() -> i64 = 0 - most() - 1
 ```
 
 Adding b moves a up when b is 0 or more, so a + b fits when a is no
@@ -283,12 +288,12 @@ no less than b above the smallest. Taking b away is the same with the
 two directions exchanged.
 
 ```spec
-define plus(a: int, b: int) -> NumberResult
+define plus(a: i64, b: i64) -> NumberResult
   = if (if b >= 0 then a <= most() - b else a >= least() - b)
     then Number(a + b)
     else NoNumber
 
-define minus(a: int, b: int) -> NumberResult
+define minus(a: i64, b: i64) -> NumberResult
   = if (if b >= 0 then a >= least() + b else a <= most() + b)
     then Number(a - b)
     else NoNumber
@@ -297,31 +302,31 @@ define minus(a: int, b: int) -> NumberResult
 A product with a 0 in it is 0. Otherwise the signs of a and b say which
 end of the range a * b could pass: the largest when the signs are the
 same, the smallest when they differ. It fits when one of the two is no
-further from 0 than that end divided by the other. Division rounds
-toward zero, which gives the last whole number that is not past the
+further from 0 than that end divided by the other. Division with `quot` rounds
+toward zero, which gives the last Integer that is not past the
 exact quotient, so the rounding loses nothing. The smallest integer is
 never divided by -1, the one division that does not fit.
 
 ```spec
-define times(a: int, b: int) -> NumberResult
+define times(a: i64, b: i64) -> NumberResult
   = if a == 0 or b == 0 then Number(0)
     else if product_fits(a, b) then Number(a * b)
     else NoNumber
 
-define product_fits(a: int, b: int) -> bool
+define product_fits(a: i64, b: i64) -> bool
   where a != 0 and b != 0
-  = if a > 0 and b > 0 then a <= most() / b
-    else if a > 0 and b < 0 then b >= least() / a
-    else if a < 0 and b > 0 then a >= least() / b
-    else a >= most() / b
+  = if a > 0 and b > 0 then a <= most() quot b
+    else if a > 0 and b < 0 then b >= least() quot a
+    else if a < 0 and b > 0 then a >= least() quot b
+    else a >= most() quot b
 ```
 
 Two numbers within a half of the range always have a sum and a
 difference, and two within its square root always have a product.
 
 ```spec
-term Half: int, -4611686018427387904..4611686018427387903
-term Root: int, -3037000499..3037000499
+term Half: i64, -4611686018427387904..4611686018427387903
+term Root: i64, -3037000499..3037000499
 
 property for all a: Half, b: Half: plus(a, b) == Number(a + b)
 property for all a: Half, b: Half: minus(a, b) == Number(a - b)
@@ -357,9 +362,9 @@ four are the arguments of the call it is the body of, and k, l and r
 start out as n, s and s.
 
 ```spec
-term Names: Meanings(n: int, s: Shape, w: Samples, fuel: Fuel, k: int, l: Shape, r: Shape)
+term Names: Meanings(n: i64, s: Shape, w: Samples, fuel: Fuel, k: i64, l: Shape, r: Shape)
 
-define at_start(n: int, s: Shape, w: Samples, fuel: Fuel) -> Names
+define at_start(n: i64, s: Shape, w: Samples, fuel: Fuel) -> Names
   = Meanings(n, s, w, fuel, n, s, s)
 ```
 
@@ -400,7 +405,7 @@ define number_of(program: Program, e: IntExpr, names: Names) -> NumberResult
       | WordLen(a)
           -> let Number(place) = number_of(program, a, names) else NoNumber in
              if 0 <= place and place < len(names.w)
-             then Number(len(at(names.w, place)))
+             then Number(i64(len(at(names.w, place))))
              else NoNumber
       | Match(s, dot, box, pair)
           -> let Shaped(shape) = shape_of(program, s, names) else NoNumber in
@@ -449,7 +454,7 @@ the answer is not a Size. Each call inside the body passes on one less
 fuel, and fuel below 0 is refused, so the calls come to an end.
 
 ```spec
-define g_gives(program: Program, n: int, s: Shape, w: Samples, fuel: int) -> NumberResult
+define g_gives(program: Program, n: i64, s: Shape, w: Samples, fuel: i64) -> NumberResult
   = if not (shape_fits(program, s) and 0 <= fuel and fuel <= 3) then NoNumber
     else let Number(answer) = number_of(program, program.g_body, at_start(n, s, w, fuel))
            else NoNumber in
@@ -566,11 +571,11 @@ for each number from n to 0, so it gives n up to 9,999 and is a fault
 from 10,000.
 
 ```
-requirement down(n: int) -> int = if n <= 0 then 0 else 1 + down(n - 1)
+requirement down(n: i64) -> i64 = if n <= 0 then 0 else 1 + down(n - 1)
 ```
 
 ```spec
-term Deep: int, 9990..10010
+term Deep: i64, 9990..10010
 
 requirement countdown(n: Deep) -> Outcome
   = if n + 1 <= 10000 then Gives(n) else Fault
@@ -588,11 +593,11 @@ time, 200 would take more calls than there are atoms in the Earth. It
 gives n.
 
 ```
-requirement climb(n: int) -> int = if n <= 0 then 0 else max(climb(n - 1), climb(n - 1)) + 1
+requirement climb(n: i64) -> i64 = if n <= 0 then 0 else max(climb(n - 1), climb(n - 1)) + 1
 ```
 
 ```spec
-term Height: int, 0..200
+term Height: i64, 0..200
 
 requirement climb(n: Height) -> Outcome = Gives(n)
 ```

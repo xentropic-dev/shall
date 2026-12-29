@@ -7,7 +7,7 @@ If a wall is in the way, the target stops there and takes damage.
 ```spec
 term Force: f32, 0.0..100.0
 term Mass:  f32, 0.5..50.0
-term Tiles: int, 0..200
+term Tiles: integer, 0..200
 term Name:  text, 1..20 chars
 ```
 
@@ -68,9 +68,9 @@ damage, rounded down. A target that stops short of the wall, or exactly
 at it, takes none.
 
 ```spec
-requirement impact_damage(force: Force, mass: Mass, gap: Tiles) -> int
+requirement impact_damage(force: Force, mass: Mass, gap: Tiles) -> integer
   = if slam_distance(force, mass) <= gap then 0
-    else floor((force - to_f32(gap) * mass) / 4.0)
+    else floor((force - f32(gap) * mass) / 4.0)
 ```
 
 Damage is never negative and never more than a quarter of the largest
@@ -97,7 +97,7 @@ trimming or change of case, and "tile" is singular for exactly one tile.
 
 ```spec
 requirement combat_log(attacker: Name, tiles: Tiles) -> text
-  = attacker ++ " slams the target back " ++ to_text(tiles)
+  = attacker ++ " slams the target back " ++ text(tiles)
     ++ (if tiles == 1 then " tile" else " tiles")
 ```
 

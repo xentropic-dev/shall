@@ -4,7 +4,7 @@ Terms with cases
 
 term Problem: Unexpected | Unclosed
 term Expr:
-  | Number(int)
+  | Number(integer)
   | Add(Expr, Expr)
   | Sum(list of list of Expr)
 
@@ -41,7 +41,7 @@ term Expr:
 Match
 ================================================================================
 
-define value(e: Expr) -> int
+define value(e: Expr) -> integer
   = match e
       | Number(n) -> n
       | Add(a, b) -> value(a) + value(b)

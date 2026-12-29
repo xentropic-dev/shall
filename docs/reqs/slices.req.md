@@ -23,18 +23,18 @@ Every spec here is one requirement, with its result type and its body
 left open:
 
 ```
-requirement f(t: text, l: list of int, i: int, j: int) -> RESULT
+requirement f(t: text, l: list of integer, i: integer, j: integer) -> RESULT
   = BODY
 ```
 
-A `Body` is an expression that gives an int, a text or a list of ints,
+A `Body` is an expression that gives an Integer, a text or a list of Integers,
 and RESULT follows from which. The three kinds of expression are three
 terms, so a tree can only be built with the right kind in each place.
 What the checker makes of the wrong kind comes later, under
 [What the checker accepts](#what-the-checker-accepts).
 
 ```spec
-term Small:   int, 0..5
+term Small:   integer, 0..5
 term Letters: text, 0..3 chars of "ab"
 
 term IntExpr:
@@ -67,11 +67,11 @@ Each kind of expression stands for a fixed piece of source, which
 since how operators bind is the business of the expressions file.
 
 ```spec
-term Position: int, 0..2
+term Position: integer, 0..2
 
 define int_text(e: IntExpr) -> text
   = match e
-      | Lit(v)     -> to_text(v)
+      | Lit(v)     -> text(v)
       | I          -> "i"
       | J          -> "j"
       | Plus(a, b) -> "(" ++ int_text(a) ++ " + " ++ int_text(b) ++ ")"
@@ -101,9 +101,9 @@ define list_text(e: ListExpr) -> text
 
 define result_type(body: Body) -> text
   = match body
-      | GiveInt(e)  -> "int"
+      | GiveInt(e)  -> "integer"
       | GiveText(e) -> "text"
-      | GiveList(e) -> "list of int"
+      | GiveList(e) -> "list of integer"
 
 define body_text(body: Body) -> text
   = match body
@@ -112,38 +112,38 @@ define body_text(body: Body) -> text
       | GiveList(e) -> list_text(e)
 
 requirement slice_source(body: Body) -> text
-  = "requirement f(t: text, l: list of int, i: int, j: int) -> " ++ result_type(body) ++ "\n"
+  = "requirement f(t: text, l: list of integer, i: integer, j: integer) -> " ++ result_type(body) ++ "\n"
     ++ "  = " ++ body_text(body) ++ "\n"
 ```
 
 ```spec
 example slice_source(GiveText(TextSlice(T, I, J)))
-  = "requirement f(t: text, l: list of int, i: int, j: int) -> text\n  = slice(t, i, j)\n"
+  = "requirement f(t: text, l: list of integer, i: integer, j: integer) -> text\n  = slice(t, i, j)\n"
 
 example slice_source(GiveList(ListSlice(Items([Lit(4), I]), Lit(0), Lit(1))))
-  = "requirement f(t: text, l: list of int, i: int, j: int) -> list of int\n  = slice([4, i], 0, 1)\n"
+  = "requirement f(t: text, l: list of integer, i: integer, j: integer) -> list of integer\n  = slice([4, i], 0, 1)\n"
 
 example slice_source(GiveInt(TextLen(TextSlice(TextJoin(T, Quoted("ab")), Lit(1), Plus(I, Lit(2))))))
-  = "requirement f(t: text, l: list of int, i: int, j: int) -> int\n  = len(slice((t ++ \"ab\"), 1, (i + 2)))\n"
+  = "requirement f(t: text, l: list of integer, i: integer, j: integer) -> integer\n  = len(slice((t ++ \"ab\"), 1, (i + 2)))\n"
 
 example slice_source(GiveList(ListJoin(L, ListSlice(L, Lit(0), ListLen(L)))))
-  = "requirement f(t: text, l: list of int, i: int, j: int) -> list of int\n  = (l ++ slice(l, 0, len(l)))\n"
+  = "requirement f(t: text, l: list of integer, i: integer, j: integer) -> list of integer\n  = (l ++ slice(l, 0, len(l)))\n"
 ```
 
 ## The answer to a question
 
-A question is f asked with a text, a list and two ints. The tool is
+A question is f asked with a text, a list and two Integers. The tool is
 given the source that `slice_source` gives for the body, and asked for f
 of those four arguments. Every such spec is sound and every argument
 satisfies its type, so the answer is either a value or a fault.
 
 ```spec
 term Sample:  text, 0..4 chars of "ab"
-term Digit:   int, 0..9
+term Digit:   integer, 0..9
 term Numbers: list of Digit, 0..3 items
-term Place:   int, -1..5
+term Place:   integer, -1..5
 
-term Value: Number(int) | Wording(text) | Listing(list of int)
+term Value: Number(integer) | Wording(text) | Listing(list of integer)
 
 term Outcome: Fault | Gives(Value)
 ```
@@ -173,9 +173,9 @@ position at a time. `misses` is the whole of the rule for a fault.
 ```spec
 term Question: Asked(Sample, Numbers, Place, Place)
 
-term Reach: int, -400..400
+term Reach: integer, -400..400
 term Long:  text, 0..64 chars of "ab"
-term Row:   list of int, 0..64 items
+term Row:   list of integer, 0..64 items
 
 define misses(from: Reach, to: Reach, length: Reach) -> bool
   = from < 0 or to > length or from > to
@@ -184,7 +184,7 @@ define text_between(x: Long, from: Reach, to: Reach) -> text
   = if misses(from, to, len(x)) or from == to then ""
     else char_at(x, from) ++ text_between(x, from + 1, to)
 
-define list_between(x: Row, from: Reach, to: Reach) -> list of int
+define list_between(x: Row, from: Reach, to: Reach) -> list of integer
   = if misses(from, to, len(x)) or from == to then []
     else [at(x, from)] ++ list_between(x, from + 1, to)
 
@@ -195,7 +195,7 @@ define int_wrong(e: IntExpr, q: Question) -> bool
       | ListLen(x) -> list_wrong(x, q)
       | else       -> false
 
-define int_worth(e: IntExpr, q: Question) -> int
+define int_worth(e: IntExpr, q: Question) -> integer
   = match e
       | Lit(v)     -> v
       | I          -> (match q | Asked(t, l, i, j) -> i)
@@ -222,7 +222,7 @@ define text_worth(e: TextExpr, q: Question) -> text
 define items_wrong(items: Elements, p: Position, q: Question) -> bool
   = p < len(items) and (int_wrong(at(items, p), q) or items_wrong(items, p + 1, q))
 
-define items_worth(items: Elements, p: Position, q: Question) -> list of int
+define items_worth(items: Elements, p: Position, q: Question) -> list of integer
   = if p >= len(items) then []
     else [int_worth(at(items, p), q)] ++ items_worth(items, p + 1, q)
 
@@ -235,7 +235,7 @@ define list_wrong(e: ListExpr, q: Question) -> bool
              or misses(int_worth(a, q), int_worth(b, q), len(list_worth(x, q)))
       | ListJoin(x, y) -> list_wrong(x, q) or list_wrong(y, q)
 
-define list_worth(e: ListExpr, q: Question) -> list of int
+define list_worth(e: ListExpr, q: Question) -> list of integer
   = match e
       | L                  -> (match q | Asked(t, l, i, j) -> l)
       | Items(items)       -> items_worth(items, 0, q)
@@ -370,7 +370,7 @@ The rules:
 - A slice takes exactly three arguments.
 - The first is a text or a list. A text term or a list term will do, and
   so will a list of lists.
-- The second and third are ints. An f32 is not, even a whole one.
+- The second and third are Integers. An f32 is not, even a whole one.
 - The result has the type of the first argument, without the limits of
   its term: a slice of a text is a text, never a list of characters.
 - The items of an empty list have no type yet, so a slice of `[]` fits
@@ -400,12 +400,12 @@ term Trial:
 requirement slice_trial(trial: Trial) -> text
   = match trial
       | OfText        -> "define h(t: text) -> text = slice(t, 0, 1)\n"
-      | OfList        -> "define h(l: list of int) -> list of int = slice(l, 0, 1)\n"
+      | OfList        -> "define h(l: list of integer) -> list of integer = slice(l, 0, 1)\n"
       | OfLists       -> "define h(l: list of list of text) -> list of list of text = slice(l, 0, 1)\n"
       | OfTextTerm    -> "term Word: text, 1..3 chars\ndefine h(w: Word) -> text = slice(w, 0, 1)\n"
       | OfListTerm    -> "term Row: list of bool, 1..3 items\ndefine h(r: Row) -> list of bool = slice(r, 0, 1)\n"
-      | OfNothing     -> "define h(i: int) -> list of text = slice([], 0, i)\n"
-      | OfInt         -> "define h(i: int) -> int = slice(i, 0, 1)\n"
+      | OfNothing     -> "define h(i: integer) -> list of text = slice([], 0, i)\n"
+      | OfInt         -> "define h(i: integer) -> integer = slice(i, 0, 1)\n"
       | OfBool        -> "define h(c: bool) -> bool = slice(c, 0, 1)\n"
       | TwoArguments  -> "define h(t: text) -> text = slice(t, 0)\n"
       | FourArguments -> "define h(t: text) -> text = slice(t, 0, 1, 2)\n"
@@ -413,7 +413,7 @@ requirement slice_trial(trial: Trial) -> text
       | TextPlace     -> "define h(t: text) -> text = slice(t, 0, \"1\")\n"
       | TextAsList    -> "define h(t: text) -> list of text = slice(t, 0, 1)\n"
       | ListAsText    -> "define h(l: list of text) -> text = slice(l, 0, 1)\n"
-      | ItemsOfAnotherKind -> "define h(l: list of int) -> list of text = slice(l, 0, 1)\n"
+      | ItemsOfAnotherKind -> "define h(l: list of integer) -> list of text = slice(l, 0, 1)\n"
       | NameTaken     -> "define slice(t: text) -> text = t\n"
 
 requirement slice_accepted(trial: Trial) -> bool
@@ -445,9 +445,9 @@ requirement slice_accepted(trial: Trial) -> bool
 
 - That positions count characters and not bytes. The texts here hold
   only the letters a and b. A slice counts as `len` and `char_at` do.
-- Slices of lists of anything but ints, beyond the checker accepting
+- Slices of lists of anything but Integers, beyond the checker accepting
   them.
-- Positions too large for the trees here to hold. Any int that is not a
+- Positions too large for the trees here to hold. Any Integer that is not a
   position of the value is a fault, however large.
 - What the checker says when it refuses a spec. Only that it does.
 

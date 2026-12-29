@@ -4,8 +4,8 @@ The Gregorian calendar adds a day to February in some years, so that the
 calendar keeps pace with the seasons.
 
 ```spec
-term Year:  int, 1..9999
-term Month: int, 1..12
+term Year:  integer, 1..9999
+term Month: integer, 1..12
 ```
 
 ## Which years are leap years
@@ -16,7 +16,7 @@ not.
 
 ```spec
 requirement leap_year(year: Year) -> bool
-  = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+  = year mod 4 == 0 and (year mod 100 != 0 or year mod 400 == 0)
 ```
 
 ## Examples: leap_year
@@ -35,7 +35,7 @@ February has 29 days in a leap year and 28 otherwise. April, June,
 September and November have 30. The rest have 31.
 
 ```spec
-requirement days_in_month(year: Year, month: Month) -> int
+requirement days_in_month(year: Year, month: Month) -> integer
   = if month == 2 then (if leap_year(year) then 29 else 28)
     else if month == 4 or month == 6 or month == 9 or month == 11 then 30
     else 31

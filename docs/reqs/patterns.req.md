@@ -25,8 +25,8 @@ A pattern is one of:
 
 - an underscore, which fits any value and names nothing;
 - a name, which fits any value and names it;
-- a literal: an int, a text, true or false. It fits the value equal to
-  it. A minus sign may come before an int;
+- a literal: an Integer, a text, true or false. It fits the value equal to
+  it. A minus sign may come before an Integer;
 - a case, with a pattern for each value the case carries. It fits a
   value of that case whose every value fits its pattern.
 
@@ -44,21 +44,21 @@ underscore is still a name.
 Every spec here has the same outline, with the `match` left open:
 
 ```
-term Shape: Dot | Box(int) | Pair(Shape, Shape)
+term Shape: Dot | Box(integer) | Pair(Shape, Shape)
 term Both: Two(Shape, Shape)
 
-requirement f(n: int, s: Shape) -> Shape
+requirement f(n: integer, s: Shape) -> Shape
   = let k = n in let l = s in let r = s in
     MATCH
 ```
 
 The names k, l and r start out as n, s and s, so that the result of a
 branch may use them whether or not its pattern names them. Where a
-Shape is wanted a pattern may name l or r, and where an int is wanted
+Shape is wanted a pattern may name l or r, and where an Integer is wanted
 it may name k. Then the result shows what the pattern named.
 
 ```spec
-term Size: int, 0..3
+term Size: integer, 0..3
 
 term IntPattern: AnyInt | NameK | Is(Size)
 
@@ -81,7 +81,7 @@ term Last:     NoElse | Else(Result)
 
 A branch starts with a case, so the pattern of a `Branch` is a `Top`: a
 `Pattern` that is a case. `whole` gives it as one. A tree cannot hold a
-pattern of the wrong type either, such as a case where an int is wanted.
+pattern of the wrong type either, such as a case where an Integer is wanted.
 Those, and branches that start with something else, come at the end,
 under [More that the checker decides](#more-that-the-checker-decides).
 
@@ -92,13 +92,13 @@ branch is taken when either fits. `match_text` spells a match out, and
 `match_source` puts it in the outline.
 
 ```spec
-term Position: int, 0..3
+term Position: integer, 0..3
 
 define int_pattern_text(w: IntPattern) -> text
   = match w
       | AnyInt -> "_"
       | NameK  -> "k"
-      | Is(m)  -> to_text(m)
+      | Is(m)  -> text(m)
 
 define pattern_text(p: Pattern) -> text
   = match p
@@ -117,12 +117,12 @@ define whole(top: Top) -> Pattern
 
 define result_text(b: Result) -> text
   = match b
-      | Fixed(m) -> "Box(" ++ to_text(m) ++ ")"
+      | Fixed(m) -> "Box(" ++ text(m) ++ ")"
       | BoxK     -> "Box(k)"
       | GiveS    -> "s"
       | GiveL    -> "l"
       | GiveR    -> "r"
-      | Trap     -> "Box(1 / 0)"
+      | Trap     -> "Box(1 quot 0)"
 
 define branch_text(branch: Branch) -> text
   = match branch
@@ -141,10 +141,10 @@ define match_text(branches: Branches, last: Last) -> text
           | Else(b) -> " | else -> " ++ result_text(b))
 
 define outline(body: text) -> text
-  = "term Shape: Dot | Box(int) | Pair(Shape, Shape)\n"
+  = "term Shape: Dot | Box(integer) | Pair(Shape, Shape)\n"
     ++ "term Both: Two(Shape, Shape)\n"
     ++ "\n"
-    ++ "requirement f(n: int, s: Shape) -> Shape\n"
+    ++ "requirement f(n: integer, s: Shape) -> Shape\n"
     ++ "  = let k = n in let l = s in let r = s in\n"
     ++ "    " ++ body ++ "\n"
 
@@ -160,12 +160,12 @@ example match_text([One(TopPair(IsBox(Is(0)), Any), GiveS), Two(TopDot, TopBox(A
   = "match s | Pair(Box(0), _) -> s | Dot | Box(_) -> Box(1) | else -> l"
 
 example match_text([One(TopPair(IsPair(NameL, IsDot), IsBox(NameK)), BoxK)], Else(Trap))
-  = "match s | Pair(Pair(l, Dot), Box(k)) -> Box(k) | else -> Box(1 / 0)"
+  = "match s | Pair(Pair(l, Dot), Box(k)) -> Box(k) | else -> Box(1 quot 0)"
 
 example match_text([], Else(GiveS)) = "match s | else -> s"
 
 example match_source([One(TopBox(Is(2)), GiveS)], Else(BoxK))
-  = "term Shape: Dot | Box(int) | Pair(Shape, Shape)\nterm Both: Two(Shape, Shape)\n\nrequirement f(n: int, s: Shape) -> Shape\n  = let k = n in let l = s in let r = s in\n    match s | Box(2) -> s | else -> Box(k)\n"
+  = "term Shape: Dot | Box(integer) | Pair(Shape, Shape)\nterm Both: Two(Shape, Shape)\n\nrequirement f(n: integer, s: Shape) -> Shape\n  = let k = n in let l = s in let r = s in\n    match s | Box(2) -> s | else -> Box(k)\n"
 ```
 
 ## When a match is refused
@@ -196,7 +196,7 @@ out.
 term Kind: OfDot | OfBox | OfPair | OfNone
 
 term Patterns: list of Pattern, 0..6 items
-term Count:    int, 0..7
+term Count:    integer, 0..7
 
 define kind(p: Pattern) -> Kind
   = match p
@@ -206,14 +206,14 @@ define kind(p: Pattern) -> Kind
       | else         -> OfNone
 
 -- How many times a pattern names k.
-define times_k(p: Pattern) -> int
+define times_k(p: Pattern) -> integer
   = match p
       | IsBox(w)     -> if w == NameK then 1 else 0
       | IsPair(a, b) -> times_k(a) + times_k(b)
       | else         -> 0
 
 -- How many times a pattern names l, or r.
-define times(p: Pattern, name: Pattern) -> int
+define times(p: Pattern, name: Pattern) -> integer
   = if p == name then 1
     else (match p
             | IsPair(a, b) -> times(a, name) + times(b, name)
@@ -282,7 +282,7 @@ for. Every other name keeps the meaning it had outside the `match`.
 Only the result of the branch taken is worked out, so a fault in another
 branch does not count.
 
-A question is f asked with an int and a shape. The tool is given the
+A question is f asked with an Integer and a shape. The tool is given the
 source that `match_source` gives, and asked for f of those two.
 
 ```spec
@@ -457,11 +457,11 @@ example match_outcome([One(TopPair(NameL, Any), GiveS), Two(TopDot, TopPair(IsDo
 example match_outcome([One(TopPair(IsDot, Any), Fixed(1)), One(TopPair(NameL, Any), GiveL)], Else(GiveS), 3, VPair(VDot, VDot)) = Gives(VBox(1))
 example match_outcome([One(TopPair(IsDot, Any), Fixed(1)), One(TopPair(NameL, Any), GiveL)], Else(GiveS), 3, VPair(VBox(2), VDot)) = Gives(VBox(2))
 
--- match s | Dot -> s | Box(_) -> s | Pair(_, _) -> s | else -> Box(1 / 0)
+-- match s | Dot -> s | Box(_) -> s | Pair(_, _) -> s | else -> Box(1 quot 0)
 -- An else that can never be reached is accepted.
 example match_outcome([One(TopDot, GiveS), One(TopBox(AnyInt), GiveS), One(TopPair(Any, Any), GiveS)], Else(Trap), 3, VBox(1)) = Gives(VBox(1))
 
--- match s | Dot -> Box(1 / 0) | else -> s
+-- match s | Dot -> Box(1 quot 0) | else -> s
 -- Only the branch taken is worked out.
 example match_outcome([One(TopDot, Trap)], Else(GiveS), 3, VBox(1)) = Gives(VBox(1))
 example match_outcome([One(TopDot, Trap)], Else(GiveS), 3, VDot) = Fault
@@ -526,14 +526,14 @@ example let_text(Whole(TopBox(NameK)), Else(GiveS), BoxK) = "let Box(k) = s else
 example let_text(Whole(TopPair(IsBox(Is(1)), NameR)), Else(Fixed(0)), GiveR) = "let Pair(Box(1), r) = s else Box(0) in r"
 example let_text(Whole(TopDot), NoElse, GiveS) = "let Dot = s in s"
 example let_text(Halves(NameL, NameR), NoElse, GiveR) = "let Two(l, r) = Two(s, Box(n)) in r"
-example let_text(Halves(IsDot, IsBox(NameK)), Else(Trap), BoxK) = "let Two(Dot, Box(k)) = Two(s, Box(n)) else Box(1 / 0) in Box(k)"
+example let_text(Halves(IsDot, IsBox(NameK)), Else(Trap), BoxK) = "let Two(Dot, Box(k)) = Two(s, Box(n)) else Box(1 quot 0) in Box(k)"
 
 example let_source(Whole(TopBox(NameK)), Else(GiveS), BoxK)
-  = "term Shape: Dot | Box(int) | Pair(Shape, Shape)\nterm Both: Two(Shape, Shape)\n\nrequirement f(n: int, s: Shape) -> Shape\n  = let k = n in let l = s in let r = s in\n    let Box(k) = s else s in Box(k)\n"
+  = "term Shape: Dot | Box(integer) | Pair(Shape, Shape)\nterm Both: Two(Shape, Shape)\n\nrequirement f(n: integer, s: Shape) -> Shape\n  = let k = n in let l = s in let r = s in\n    let Box(k) = s else s in Box(k)\n"
 ```
 
 The tool is given the source that `let_source` gives, and asked for f of
-an int and a shape. In the definitions below a pair stands in for a
+an Integer and a shape. In the definitions below a pair stands in for a
 value of `Two`, since fitting it and naming its halves work the same
 way.
 
@@ -577,8 +577,8 @@ example let_outcome(Whole(TopPair(IsBox(Is(1)), NameR)), Else(Fixed(0)), GiveR, 
 example let_outcome(Whole(TopPair(IsBox(Is(1)), NameR)), Else(Fixed(0)), GiveR, 3, VPair(VBox(2), VDot)) = Gives(VBox(0))
 example let_outcome(Whole(TopPair(IsBox(Is(1)), NameR)), Else(Fixed(0)), GiveR, 3, VBox(1)) = Gives(VBox(0))
 
--- let Dot = s else Box(1 / 0) in s
--- let Dot = s else s in Box(1 / 0)
+-- let Dot = s else Box(1 quot 0) in s
+-- let Dot = s else s in Box(1 quot 0)
 -- Only the one taken is worked out.
 example let_outcome(Whole(TopDot), Else(Trap), GiveS, 3, VDot) = Gives(VDot)
 example let_outcome(Whole(TopDot), Else(Trap), GiveS, 3, VBox(1)) = Fault
@@ -605,7 +605,7 @@ example let_outcome(Halves(IsDot, NameR), NoElse, GiveR, 3, VDot) = Refused
 example let_outcome(Halves(IsDot, IsBox(NameK)), Else(GiveS), BoxK, 2, VDot) = Gives(VBox(2))
 example let_outcome(Halves(IsDot, IsBox(NameK)), Else(GiveS), BoxK, 2, VBox(1)) = Gives(VBox(1))
 
--- let Two(l, r) = Two(s, Box(n)) else Box(1 / 0) in l
+-- let Two(l, r) = Two(s, Box(n)) else Box(1 quot 0) in l
 -- An else that can never be taken is accepted.
 example let_outcome(Halves(NameL, NameR), Else(Trap), GiveL, 3, VDot) = Gives(VDot)
 
@@ -634,7 +634,7 @@ differs. The tool is given it and asked only whether the checker accepts
 it, which `pattern_accepted` says.
 
 ```
-term Shape: Dot | Box(int) | Pair(Shape, Shape)
+term Shape: Dot | Box(integer) | Pair(Shape, Shape)
 term Mark: Flag(text, bool)
 term Level: Height(f32)
 ```
@@ -648,10 +648,10 @@ The rules:
   values, no more and no fewer, a name or an underscore.
 - A word with a capital letter that is no case is refused, where a name
   could go as much as anywhere.
-- A literal may be an int, with or without a minus sign, a text, true or
+- A literal may be an Integer, with or without a minus sign, a text, true or
   false. It may not be an f32 or a list.
 - What a `match` takes apart is a value of a term with cases. A `match`
-  on an int with literals for branches is refused.
+  on an Integer with literals for branches is refused.
 - An underscore cannot be used as a value, be the name a `let` gives, or
   be a parameter. A name that starts with one can.
 - A `let` with a plain name takes no `else`.
@@ -690,35 +690,35 @@ term Trial:
 
 define trial_line(trial: Trial) -> text
   = match trial
-      | TextAndBool          -> "define h(m: Mark) -> int = match m | Flag(\"a\", true) -> 1 | Flag(_, false) -> 2 | Flag(_, _) -> 3"
-      | MinusOne             -> "define h(s: Shape) -> int = match s | Box(-1) -> 1 | else -> 2"
-      | CoveredByPlain       -> "define h(m: Mark) -> int = match m | Flag(\"a\", _) -> 1 | Flag(_, _) -> 2"
-      | NameWithUnderscore   -> "define h(s: Shape) -> int = match s | Box(_k) -> _k | else -> 2"
-      | LetInBranch          -> "define h(s: Shape) -> int = match s | Pair(l, _) -> let Box(k) = l else 1 in k | else -> 2"
-      | StartsWithUnderscore -> "define h(s: Shape) -> int = match s | _ -> 1 | else -> 2"
-      | StartsWithName       -> "define h(s: Shape) -> int = match s | t -> 1 | else -> 2"
-      | StartsWithLiteral    -> "define h(s: Shape) -> int = match s | 0 -> 1 | else -> 2"
-      | CaseForInt           -> "define h(s: Shape) -> int = match s | Box(Dot) -> 1 | else -> 2"
-      | IntForCase           -> "define h(s: Shape) -> int = match s | Pair(0, _) -> 1 | else -> 2"
-      | TextForInt           -> "define h(s: Shape) -> int = match s | Box(\"a\") -> 1 | else -> 2"
-      | CapitalName          -> "define h(s: Shape) -> int = match s | Box(K) -> K | else -> 2"
-      | FloatLiteral         -> "define h(v: Level) -> int = match v | Height(1.5) -> 1 | else -> 2"
-      | ListLiteral          -> "define h(s: Shape) -> int = match s | Box([]) -> 1 | else -> 2"
-      | TooManyValues        -> "define h(s: Shape) -> int = match s | Box(_, _) -> 1 | else -> 2"
-      | TooFewValues         -> "define h(s: Shape) -> int = match s | Pair(_) -> 1 | else -> 2"
-      | ValuesForNone        -> "define h(s: Shape) -> int = match s | Dot(_) -> 1 | else -> 2"
-      | CaseOfAnotherTerm    -> "define h(s: Shape) -> int = match s | Pair(Flag(_, _), _) -> 1 | else -> 2"
-      | MatchOnInt           -> "define h(i: int) -> int = match i | 0 -> 1 | else -> 2"
+      | TextAndBool          -> "define h(m: Mark) -> integer = match m | Flag(\"a\", true) -> 1 | Flag(_, false) -> 2 | Flag(_, _) -> 3"
+      | MinusOne             -> "define h(s: Shape) -> integer = match s | Box(-1) -> 1 | else -> 2"
+      | CoveredByPlain       -> "define h(m: Mark) -> integer = match m | Flag(\"a\", _) -> 1 | Flag(_, _) -> 2"
+      | NameWithUnderscore   -> "define h(s: Shape) -> integer = match s | Box(_k) -> _k | else -> 2"
+      | LetInBranch          -> "define h(s: Shape) -> integer = match s | Pair(l, _) -> let Box(k) = l else 1 in k | else -> 2"
+      | StartsWithUnderscore -> "define h(s: Shape) -> integer = match s | _ -> 1 | else -> 2"
+      | StartsWithName       -> "define h(s: Shape) -> integer = match s | t -> 1 | else -> 2"
+      | StartsWithLiteral    -> "define h(s: Shape) -> integer = match s | 0 -> 1 | else -> 2"
+      | CaseForInt           -> "define h(s: Shape) -> integer = match s | Box(Dot) -> 1 | else -> 2"
+      | IntForCase           -> "define h(s: Shape) -> integer = match s | Pair(0, _) -> 1 | else -> 2"
+      | TextForInt           -> "define h(s: Shape) -> integer = match s | Box(\"a\") -> 1 | else -> 2"
+      | CapitalName          -> "define h(s: Shape) -> integer = match s | Box(K) -> K | else -> 2"
+      | FloatLiteral         -> "define h(v: Level) -> integer = match v | Height(1.5) -> 1 | else -> 2"
+      | ListLiteral          -> "define h(s: Shape) -> integer = match s | Box([]) -> 1 | else -> 2"
+      | TooManyValues        -> "define h(s: Shape) -> integer = match s | Box(_, _) -> 1 | else -> 2"
+      | TooFewValues         -> "define h(s: Shape) -> integer = match s | Pair(_) -> 1 | else -> 2"
+      | ValuesForNone        -> "define h(s: Shape) -> integer = match s | Dot(_) -> 1 | else -> 2"
+      | CaseOfAnotherTerm    -> "define h(s: Shape) -> integer = match s | Pair(Flag(_, _), _) -> 1 | else -> 2"
+      | MatchOnInt           -> "define h(i: integer) -> integer = match i | 0 -> 1 | else -> 2"
       | UnderscoreAsValue    -> "define h(s: Shape) -> Shape = match s | Box(_) -> _ | else -> s"
-      | LetUnderscore        -> "define h(i: int) -> int = let _ = i in 2"
-      | ParameterUnderscore  -> "define h(_: int) -> int = 2"
-      | NameWithElse         -> "define h(s: Shape) -> int = let t = s else 1 in 2"
-      | ElseOfAnotherType    -> "define h(s: Shape) -> int = let Box(k) = s else \"a\" in k"
-      | LetOnInt             -> "define h(i: int) -> int = let Box(k) = i else 1 in k"
-      | ElseNotLast          -> "define h(s: Shape) -> int = match s | else -> 1 | Dot -> 2"
+      | LetUnderscore        -> "define h(i: integer) -> integer = let _ = i in 2"
+      | ParameterUnderscore  -> "define h(_: integer) -> integer = 2"
+      | NameWithElse         -> "define h(s: Shape) -> integer = let t = s else 1 in 2"
+      | ElseOfAnotherType    -> "define h(s: Shape) -> integer = let Box(k) = s else \"a\" in k"
+      | LetOnInt             -> "define h(i: integer) -> integer = let Box(k) = i else 1 in k"
+      | ElseNotLast          -> "define h(s: Shape) -> integer = match s | else -> 1 | Dot -> 2"
 
 requirement pattern_trial(trial: Trial) -> text
-  = "term Shape: Dot | Box(int) | Pair(Shape, Shape)\n"
+  = "term Shape: Dot | Box(integer) | Pair(Shape, Shape)\n"
     ++ "term Mark: Flag(text, bool)\n"
     ++ "term Level: Height(f32)\n"
     ++ trial_line(trial) ++ "\n"
@@ -735,7 +735,7 @@ requirement pattern_accepted(trial: Trial) -> bool
 
 ```spec
 example pattern_trial(MinusOne)
-  = "term Shape: Dot | Box(int) | Pair(Shape, Shape)\nterm Mark: Flag(text, bool)\nterm Level: Height(f32)\ndefine h(s: Shape) -> int = match s | Box(-1) -> 1 | else -> 2\n"
+  = "term Shape: Dot | Box(integer) | Pair(Shape, Shape)\nterm Mark: Flag(text, bool)\nterm Level: Height(f32)\ndefine h(s: Shape) -> integer = match s | Box(-1) -> 1 | else -> 2\n"
 
 example pattern_accepted(TextAndBool) = true
 example pattern_accepted(NameWithUnderscore) = true
@@ -755,7 +755,7 @@ example pattern_accepted(ElseNotLast) = false
 
 - Which branch is taken when a literal is a text, true, false or below
   zero. Only that the checker accepts them. They fit the value equal to
-  them, as an int does.
+  them, as an Integer does.
 - A `match` or a `let` on anything but a name or a case just built, and
   one inside another beyond the single trial above. A `match` inside a
   branch still needs parentheses.
@@ -769,7 +769,7 @@ example pattern_accepted(ElseNotLast) = false
 
 - [x] How is a case told from a name inside a pattern? By its capital letter. A word with one must be a case, so a mistyped case is refused and never quietly becomes a name that fits everything. This means a name given by a pattern can no longer start with a capital.
 - [x] May a branch start with an underscore or a name? No. That is what `else` is for, and there stays one way to write it.
-- [x] May a match take apart an int, a text or a bool, with literals for branches? No. Its value is still of a term with cases; literals go inside a case.
+- [x] May a match take apart an Integer, a text or a bool, with literals for branches? No. Its value is still of a term with cases; literals go inside a case.
 - [x] Which literals may a pattern hold? Ints, texts, true and false. Not f32s, since two f32s are seldom meant to be exactly equal, and not lists.
 - [x] May patterns that share a branch name values? No, none of them, not even the same names in each.
 - [x] May a name be given twice in one pattern, to ask that two values be equal? No. It is refused.

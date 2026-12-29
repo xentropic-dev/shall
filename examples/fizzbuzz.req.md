@@ -5,13 +5,13 @@ multiple of five, "FizzBuzz" for a multiple of both, and the number
 itself otherwise.
 
 ```spec
-term Count: int, 1..100
+term Count: integer, 1..100
 
 requirement fizzbuzz(n: Count) -> text
-  = if n % 15 == 0 then "FizzBuzz"
-    else if n % 3 == 0 then "Fizz"
-    else if n % 5 == 0 then "Buzz"
-    else to_text(n)
+  = if n mod 15 == 0 then "FizzBuzz"
+    else if n mod 3 == 0 then "Fizz"
+    else if n mod 5 == 0 then "Buzz"
+    else text(n)
 ```
 
 There are only 100 valid inputs, so `shall match` tries every one of
@@ -21,7 +21,7 @@ Every answer that is not a number mentions Fizz or Buzz:
 
 ```spec
 property for all n: Count:
-  fizzbuzz(n) == to_text(n) or contains(fizzbuzz(n), "Fizz") or contains(fizzbuzz(n), "Buzz")
+  fizzbuzz(n) == text(n) or contains(fizzbuzz(n), "Fizz") or contains(fizzbuzz(n), "Buzz")
 ```
 
 ## Examples: fizzbuzz

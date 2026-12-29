@@ -5,7 +5,7 @@ List and alphabet terms
 term Row:  text, 6..6 chars of ".#"
 term Grid: list of Row, 6..6 items
 term Dna:  text of "ACGT"
-term Nums: list of int
+term Nums: list of integer
 
 --------------------------------------------------------------------------------
 
@@ -40,9 +40,9 @@ term Nums: list of int
 Definition with recursion, remainder and list access
 ================================================================================
 
-define total(xs: list of int, from: int) -> int
+define total(xs: list of integer, from: integer) -> integer
   = if from >= len(xs) then 0
-    else at(xs, from) % 10 + total(xs, from + 1)
+    else at(xs, from) rem 10 + total(xs, from + 1)
 
 --------------------------------------------------------------------------------
 

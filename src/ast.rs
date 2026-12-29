@@ -1,6 +1,6 @@
 //! The data the rest of the tool passes around: values, types and syntax trees.
 
-use crate::big::Big;
+use crate::num::{self, Int, Num, Written};
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -20,10 +20,11 @@ impl Diag {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
-    Int(i64),
+    /// An Integer, of any size. Every type for an Integer holds one this way.
+    Int(Int),
+    /// A plain Real, worked out in 64 bits.
+    Real(f64),
     F32(f32),
-    /// A whole number of any size.
-    Big(Big),
     F64(f64),
     Text(String),
     Bool(bool),
@@ -36,10 +37,10 @@ impl Value {
     /// The type of a literal. Lists and cases are typed by the checker instead.
     pub fn base(&self) -> Base {
         match self {
-            Value::Int(_) => Base::Int,
-            Value::F32(_) => Base::F32,
-            Value::Big(_) => Base::Big,
-            Value::F64(_) => Base::F64,
+            Value::Int(_) => Base::Num(Num::Integer),
+            Value::Real(_) => Base::Num(Num::Real),
+            Value::F32(_) => Base::Num(Num::F32),
+            Value::F64(_) => Base::Num(Num::F64),
             Value::Text(_) => Base::Text,
             Value::Bool(_) => Base::Bool,
             Value::List(_) => Base::list(Base::Any),
@@ -47,12 +48,20 @@ impl Value {
         }
     }
 
-    /// Exact agreement: floats are compared by bit pattern, not numerically.
+    pub fn int(n: i64) -> Value {
+        Value::Int(Int::Small(n))
+    }
+
+    pub fn count(n: usize) -> Value {
+        Value::Int(Int::from_usize(n))
+    }
+
+    /// Exact agreement: a Real is compared by its bits, not as a number.
     pub fn same(&self, other: &Value) -> bool {
         let all = |a: &[Value], b: &[Value]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.same(y));
         match (self, other) {
             (Value::F32(a), Value::F32(b)) => a.to_bits() == b.to_bits(),
-            (Value::F64(a), Value::F64(b)) => a.to_bits() == b.to_bits(),
+            (Value::F64(a), Value::F64(b)) | (Value::Real(a), Value::Real(b)) => a.to_bits() == b.to_bits(),
             // The same list passed down a recursion is recognised without looking inside.
             (Value::List(a), Value::List(b)) => Rc::ptr_eq(a, b) || all(a, b),
             (Value::Case(m, a), Value::Case(n, b)) => m == n && (Rc::ptr_eq(a, b) || all(a, b)),
@@ -72,7 +81,7 @@ impl Value {
             // of the same length.
             Value::List(items) => (4u8, items.len()).hash(h),
             Value::Case(name, _) => (5u8, name).hash(h),
-            Value::Big(n) => (6u8, n).hash(h),
+            Value::Real(x) => (6u8, x.to_bits()).hash(h),
             Value::F64(x) => (7u8, x.to_bits()).hash(h),
         }
     }
@@ -84,8 +93,7 @@ impl fmt::Display for Value {
         match self {
             Value::Int(n) => write!(f, "{n}"),
             Value::F32(x) => write!(f, "{x:?}"),
-            Value::Big(n) => write!(f, "{n}"),
-            Value::F64(x) => write!(f, "{x:?}"),
+            Value::F64(x) | Value::Real(x) => write!(f, "{x:?}"),
             Value::Text(s) => write!(f, "{s:?}"),
             Value::Bool(b) => write!(f, "{b}"),
             Value::List(items) => write!(f, "[{}]", joined(items)),
@@ -97,11 +105,8 @@ impl fmt::Display for Value {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Base {
-    Int,
-    F32,
-    /// A whole number of any size.
-    Big,
-    F64,
+    /// One of the fourteen types for a number.
+    Num(Num),
     Text,
     Bool,
     List(Rc<Base>),
@@ -114,13 +119,9 @@ pub enum Base {
 impl Base {
     pub fn from_name(name: &str) -> Option<Base> {
         match name {
-            "int" => Some(Base::Int),
-            "f32" => Some(Base::F32),
-            "big" => Some(Base::Big),
-            "f64" => Some(Base::F64),
             "text" => Some(Base::Text),
             "bool" => Some(Base::Bool),
-            _ => None,
+            _ => Num::from_name(name).map(Base::Num),
         }
     }
 
@@ -141,15 +142,46 @@ impl Base {
     pub fn fits(&self, want: &Base) -> bool {
         self.meet(want).is_some()
     }
+
+    pub const INTEGER: Base = Base::Num(Num::Integer);
+
+    /// The type for a number this is, if it is one.
+    pub fn num(&self) -> Option<Num> {
+        match self {
+            Base::Num(k) => Some(*k),
+            _ => None,
+        }
+    }
+}
+
+/// How close is close enough: an amount, or so many hundredths of the
+/// number on the right.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tol {
+    pub amount: Written,
+    pub share: bool,
+}
+
+impl Tol {
+    /// Whether `left` is within the tolerance of `right`. Both are numbers.
+    pub fn holds(&self, left: &Value, right: &Value) -> bool {
+        match (num::Ratio::of(left), num::Ratio::of(right)) {
+            (Some(l), Some(r)) => num::near(&l, &self.amount.ratio(), self.share, &r),
+            _ => false,
+        }
+    }
+}
+
+impl fmt::Display for Tol {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "within {}{}", self.amount, if self.share { "%" } else { "" })
+    }
 }
 
 impl fmt::Display for Base {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Base::Int => f.write_str("int"),
-            Base::F32 => f.write_str("f32"),
-            Base::Big => f.write_str("big"),
-            Base::F64 => f.write_str("f64"),
+            Base::Num(k) => f.write_str(k.name()),
             Base::Text => f.write_str("text"),
             Base::Bool => f.write_str("bool"),
             Base::List(item) => write!(f, "list of {item}"),
@@ -175,6 +207,8 @@ pub struct Type {
     pub alphabet: Option<String>,
     /// For a term with cases, the cases as written. The cases themselves are in `Cases`.
     pub cases: Option<String>,
+    /// For a Real or a Number, how close an answer must be to match.
+    pub tol: Option<Tol>,
 }
 
 /// One case of a term: `Add(Expr, Expr)`.
@@ -226,7 +260,7 @@ impl Cases {
             Base::Case(term) => self.ranks.iter().find(|(t, _)| **t == **term).map_or(ENDLESS, |(_, r)| *r),
             // A list may be empty unless its term says otherwise.
             Base::List(_) => match (&ty.lo, &ty.elem) {
-                (Some(Value::Int(lo)), Some(elem)) if *lo > 0 => self.rank(elem),
+                (Some(Value::Int(lo)), Some(elem)) if !lo.is_zero() => self.rank(elem),
                 _ => 0,
             },
             _ => 0,
@@ -240,37 +274,45 @@ impl Type {
             Base::List(item) => Some(Box::new(Type::plain((**item).clone()))),
             _ => None,
         };
-        Type { name: base.to_string(), base, lo: None, hi: None, line: 0, elem, alphabet: None, cases: None }
+        Type { name: base.to_string(), base, lo: None, hi: None, line: 0, elem, alphabet: None, cases: None, tol: None }
     }
 
     pub fn bounded(&self) -> bool {
         self.lo.is_some()
     }
 
-    /// Whether a value of the right base type satisfies the term.
+    /// Whether a value belongs to the type: it is the right sort of value,
+    /// and within what the term says.
     pub fn admits(&self, v: &Value, cases: &Cases) -> bool {
         let in_count = |n: usize| match (&self.lo, &self.hi) {
-            (Some(Value::Int(l)), Some(Value::Int(h))) => *l <= n as i64 && n as i64 <= *h,
+            (Some(Value::Int(l)), Some(Value::Int(h))) => *l <= Int::from_usize(n) && Int::from_usize(n) <= *h,
             _ => true,
         };
-        match (v, &self.lo, &self.hi) {
-            (Value::Int(x), Some(Value::Int(l)), Some(Value::Int(h))) => l <= x && x <= h,
-            (Value::F32(x), Some(Value::F32(l)), Some(Value::F32(h))) => l <= x && x <= h,
-            // The ends of a big's range are written as ints, and those of an f64's as f32s.
-            (Value::Big(x), Some(Value::Int(l)), Some(Value::Int(h))) => Big::from_int(*l) <= *x && *x <= Big::from_int(*h),
-            (Value::F64(x), Some(Value::F32(l)), Some(Value::F32(h))) => *l as f64 <= *x && *x <= *h as f64,
-            (Value::Text(s), _, _) => {
+        let in_range = || match (&self.lo, &self.hi) {
+            (Some(l), Some(h)) => num::order(l, v).is_some_and(|o| o.is_le()) && num::order(v, h).is_some_and(|o| o.is_le()),
+            _ => true,
+        };
+        match (v, &self.base) {
+            (Value::Int(n), Base::Num(k)) => k.holds(n) && in_range(),
+            (Value::Real(d), Base::Num(Num::Real | Num::Number)) => d.is_finite() && in_range(),
+            (Value::F32(x), Base::Num(Num::F32)) => x.is_finite() && in_range(),
+            (Value::F64(d), Base::Num(Num::F64)) => d.is_finite() && in_range(),
+            (Value::Text(s), Base::Text) => {
                 in_count(s.chars().count())
                     && self.alphabet.as_ref().is_none_or(|allowed| s.chars().all(|c| allowed.contains(c)))
             }
-            (Value::List(items), _, _) => {
+            (Value::List(items), Base::List(_) | Base::Any) => {
                 in_count(items.len())
                     && self.elem.as_ref().is_none_or(|elem| items.iter().all(|v| elem.admits(v, cases)))
             }
-            (Value::Case(name, values), _, _) => cases.find(name).is_some_and(|case| {
-                case.fields.len() == values.len() && case.fields.iter().zip(values.iter()).all(|(f, v)| f.admits(v, cases))
+            (Value::Case(name, values), Base::Case(term)) => cases.find(name).is_some_and(|case| {
+                *case.term == **term
+                    && case.fields.len() == values.len()
+                    && case.fields.iter().zip(values.iter()).all(|(f, v)| f.admits(v, cases))
             }),
-            _ => true,
+            (Value::Bool(_), Base::Bool) => true,
+            (_, Base::Any) => true,
+            _ => false,
         }
     }
 
@@ -293,7 +335,8 @@ impl Type {
             _ => String::new(),
         };
         let alphabet = self.alphabet.as_ref().map(|a| format!(" of {a:?}")).unwrap_or_default();
-        format!("{kind}{range}{alphabet}")
+        let tol = self.tol.as_ref().map(|t| format!(", {t}")).unwrap_or_default();
+        format!("{kind}{range}{alphabet}{tol}")
     }
 
     /// The declaration as it would be written in a spec.
@@ -319,6 +362,13 @@ pub struct Expr {
 #[derive(Clone, Debug)]
 pub enum Kind {
     Lit(Value),
+    /// A number as written, which has yet to meet a type. The checker
+    /// settles each one, so none is left when a body is worked out.
+    Num(Written),
+    /// `left within 0.5 of right`, or `within 10% of`.
+    Within(Box<Expr>, Tol, Box<Expr>),
+    /// A move between types that the checker found, to be done to the value.
+    Conv(Conv, Box<Expr>),
     Var(String),
     Call(String, Vec<Expr>),
     List(Vec<Expr>),
@@ -341,6 +391,23 @@ pub enum Kind {
     Match(Box<Expr>, Vec<Arm>, Option<Box<Expr>>),
 }
 
+/// What is done to a number when it is used as another type.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Conv {
+    /// As the plain Real equal to it. A fault when an Integer has none.
+    Real,
+    /// A number of 32 bits as the same number in 64.
+    F64,
+    /// As a Number: an Integer stays one and a Real of either size is a Real.
+    Number,
+    /// A Number as an Integer. A fault when it turns out to be a Real.
+    Integer,
+    /// As a Natural. A fault when it is a Real or is below zero.
+    Natural,
+    /// The answer of a sized type for an Integer, which must fit it.
+    Fit(Num),
+}
+
 /// The shape a value must have for a branch to be taken.
 #[derive(Clone, Debug)]
 pub enum Pat {
@@ -348,7 +415,7 @@ pub enum Pat {
     Any,
     /// Fits anything and names it.
     Name(String),
-    /// An int, a text or a bool: fits the value equal to it.
+    /// An Integer, a text or a bool: fits the value equal to it.
     Lit(Value),
     /// A case, with a pattern for each value it carries.
     Case(String, Vec<Pat>),
@@ -384,7 +451,12 @@ pub enum Op {
     Add,
     Sub,
     Mul,
+    /// `/`, the true quotient.
     Div,
+    /// `div` and `mod` round down; `quot` and `rem` round toward zero.
+    FloorDiv,
+    Mod,
+    Quot,
     Rem,
     Concat,
     Eq,
@@ -405,7 +477,10 @@ impl Op {
             Op::Sub => "-",
             Op::Mul => "*",
             Op::Div => "/",
-            Op::Rem => "%",
+            Op::FloorDiv => "div",
+            Op::Mod => "mod",
+            Op::Quot => "quot",
+            Op::Rem => "rem",
             Op::Concat => "++",
             Op::Eq => "==",
             Op::Ne => "!=",
@@ -435,8 +510,9 @@ pub struct TermDecl {
     /// A base type name, or "list of NAME". Empty for a term with cases.
     pub base: String,
     pub cases: Vec<CaseDecl>,
-    pub range: Option<(Value, Value)>,
+    pub range: Option<(Written, Written)>,
     pub alphabet: Option<String>,
+    pub tol: Option<Tol>,
     pub line: usize,
 }
 

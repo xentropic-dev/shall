@@ -71,10 +71,10 @@ check('the example spec has no diagnostics', #wait_for_diagnostics(0) == 0)
 
 local row = vim.fn.search([[/ 4\.0)]], 'cw')
 local line = vim.fn.getline(row)
-vim.fn.setline(row, (line:gsub('/ 4%.0%)', '/ 4)')))
+vim.fn.setline(row, (line:gsub('/ 4%.0%)', 'rem 4)')))
 local found = wait_for_diagnostics(1)
 check('breaking a type shows a diagnostic on that line',
-  #found == 1 and found[1].lnum == row - 1 and found[1].message:find('cannot combine f32 and int', 1, true) ~= nil, found)
+  #found == 1 and found[1].lnum == row - 1 and found[1].message:find('`rem` takes Integers only', 1, true) ~= nil, found)
 
 vim.fn.setline(row, line)
 check('fixing it clears the diagnostic', #wait_for_diagnostics(0) == 0)

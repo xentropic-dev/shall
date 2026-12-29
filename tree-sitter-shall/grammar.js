@@ -33,6 +33,7 @@ module.exports = grammar({
     _item: $ => choice($.term, $.requirement, $.definition, $.example, $.property),
 
     // term Force: f32, 0.0..100.0
+    // term Yards: real, 0..200, within 0.01
     // term Row: text, 6..6 chars of ".#"
     // term Grid: list of Row, 6..6 items
     term: $ => seq(
@@ -44,16 +45,17 @@ module.exports = grammar({
           field('type', choice($.primitive_type, $.list_type)),
           optional(seq(',', field('range', $.range))),
           optional(seq('of', field('alphabet', $.string))),
+          optional(seq(',', field('tolerance', $.tolerance))),
         ),
         field('cases', $.cases),
       ),
     ),
 
-    // term Token: Name(text) | Int(int)
+    // term Token: Name(text) | Int(integer)
     // A term that is one of several cases, each carrying its own values.
     cases: $ => seq(optional('|'), $.case, repeat(seq('|', $.case))),
 
-    // A case may name its values, all or none: Reading(fence: Fence, line: int)
+    // A case may name its values, all or none: Reading(fence: Fence, line: integer)
     case: $ => seq(
       field('name', $.identifier),
       optional(seq('(', commaSep1(choice($._type, $.case_field)), ')')),
@@ -67,6 +69,9 @@ module.exports = grammar({
       field('high', $._bound),
       optional(choice('chars', 'items')),
     ),
+
+    // How far from the right answer a Real may be: within 0.01, or within 0.1%
+    tolerance: $ => seq('within', field('amount', choice($.integer, $.float)), optional('%')),
 
     _bound: $ => choice($.integer, $.float, $.negative),
 
@@ -88,8 +93,8 @@ module.exports = grammar({
 
     language: _ => 'python',
 
-    // define numerals(n: int) -> text = ...
-    // define digit_at(digits: text, place: int) -> int where place < len(digits) = ...
+    // define numerals(n: integer) -> text = ...
+    // define digit_at(digits: text, place: natural) -> integer where place < len(digits) = ...
     // Like a requirement, but implementations are not asked to provide it.
     definition: $ => seq(
       'define',
@@ -110,7 +115,11 @@ module.exports = grammar({
 
     list_type: $ => seq('list', 'of', field('item', $._type)),
 
-    primitive_type: _ => choice('int', 'f32', 'big', 'f64', 'text', 'bool'),
+    primitive_type: _ => choice(
+      'number', 'integer', 'natural', 'real',
+      'i8', 'i16', 'i32', 'i64', 'u8', 'u16', 'u32', 'u64', 'f32', 'f64',
+      'text', 'bool',
+    ),
 
     type_name: $ => $.identifier,
 
@@ -143,6 +152,7 @@ module.exports = grammar({
       $.let_expression,
       $.match_expression,
       $.binary_expression,
+      $.within_expression,
       $.unary_expression,
       $.with_expression,
       $._primary,
@@ -248,7 +258,7 @@ module.exports = grammar({
         [prec.left, PREC.compare, choice('==', '!=', '<', '<=', '>', '>=')],
         [prec.left, PREC.concat, '++'],
         [prec.left, PREC.add, choice('+', '-')],
-        [prec.left, PREC.multiply, choice('*', '/', '%')],
+        [prec.left, PREC.multiply, choice('*', '/', 'div', 'mod', 'quot', 'rem')],
       ];
       return choice(...table.map(([assoc, level, operator]) => assoc(level, seq(
         field('left', $._expression),
@@ -257,12 +267,24 @@ module.exports = grammar({
       ))));
     },
 
+    // distance within 0.01 of 3.5      share within 0.1% of expected
+    within_expression: $ => prec.left(PREC.compare, seq(
+      field('left', $._expression),
+      field('tolerance', $.tolerance),
+      'of',
+      field('right', $._expression),
+    )),
+
     unary_expression: $ => choice(
       prec(PREC.not, seq(field('operator', 'not'), field('operand', $._expression))),
       prec(PREC.negate, seq(field('operator', '-'), field('operand', $._expression))),
     ),
 
-    call: $ => prec(PREC.call, seq(field('function', $.identifier), field('arguments', $.arguments))),
+    // The name of a type is called like a function: f32(x), text(n).
+    call: $ => prec(PREC.call, seq(
+      field('function', choice($.identifier, $.primitive_type)),
+      field('arguments', $.arguments),
+    )),
 
     arguments: $ => seq('(', commaSep($._expression), ')'),
 

@@ -5,18 +5,26 @@ Read as one number from 0 to 4294967295, those bits name the f32
 exactly. Two functions go between the f32 and the number:
 
 ```
-f32_from_bits(n)    the f32 whose 32 bits are the int n
-bits_of(x)          the int whose 32 bits are the f32 x
+f32_from_bits(n)    the f32 whose 32 bits are the Integer n
+bits(x)             the Integer whose 32 bits are the f32 x
 ```
 
 They are for a spec that must say exactly which f32 is meant, without
 trusting anything that reads a decimal: the f32 nearest to some exact
-quantity, worked out in whole numbers, or the f32 next above another.
+quantity, worked out in Integers, or the f32 next above another.
 
 ```
 define next_above(x: f32) -> f32
-  = f32_from_bits(bits_of(x) + 1)
+  = f32_from_bits(bits(x) + 1)
 ```
+
+The bits are a plain Integer. It is exact at any size, so arithmetic on
+the bits never fails for size, and only making an f32 from the answer
+can be a fault.
+
+The word for the bits takes an f64 as well, and gives its 64 bits, and
+`f64_from_bits` goes back. The conversions file says what those give.
+This file says what each of the 32 bits of an f32 means.
 
 This file gives a small spec that uses the two functions and a question
 to put to it, and says what the answer is. Everything from the source
@@ -29,18 +37,18 @@ Every spec here is one requirement, with its result type and its body
 left open:
 
 ```
-requirement f(n: int, x: f32) -> RESULT
+requirement f(n: integer, x: f32) -> RESULT
   = BODY
 ```
 
-An `IntExpr` gives an int and a `FloatExpr` gives an f32. Each of the two
+An `IntExpr` gives an Integer and a `FloatExpr` gives an f32. Each of the two
 functions takes one and gives the other. `Packed` is a number written
 out in the spec, given here by the three parts it will be read as.
 
 ```spec
-term Bit:      int, 0..1
-term Field:    int, 0..255
-term Fraction: int, 0..8388607
+term Bit:      integer, 0..1
+term Field:    integer, 0..255
+term Fraction: integer, 0..8388607
 
 term IntExpr:
   | N
@@ -62,7 +70,7 @@ The sign is the top bit, worth 2147483648. The exponent comes next, each
 step of it worth 8388608. The fraction is the rest.
 
 ```spec
-define packed(sign: Bit, exponent: Field, fraction: Fraction) -> int
+define packed(sign: Bit, exponent: Field, fraction: Fraction) -> integer
   = sign * 2147483648 + exponent * 8388608 + fraction
 ```
 
@@ -75,8 +83,8 @@ brackets.
 define int_text(e: IntExpr) -> text
   = match e
       | N               -> "n"
-      | Packed(s, x, f) -> to_text(packed(s, x, f))
-      | Bits(a)         -> "bits_of(" ++ float_text(a) ++ ")"
+      | Packed(s, x, f) -> text(packed(s, x, f))
+      | Bits(a)         -> "bits(" ++ float_text(a) ++ ")"
       | Next(a)         -> "(" ++ int_text(a) ++ " + 1)"
 
 define float_text(e: FloatExpr) -> text
@@ -87,21 +95,21 @@ define float_text(e: FloatExpr) -> text
 
 requirement bits_source(body: Body) -> text
   = match body
-      | GiveNumber(e) -> "requirement f(n: int, x: f32) -> int\n  = " ++ int_text(e) ++ "\n"
-      | GiveFloat(e)  -> "requirement f(n: int, x: f32) -> f32\n  = " ++ float_text(e) ++ "\n"
+      | GiveNumber(e) -> "requirement f(n: integer, x: f32) -> integer\n  = " ++ int_text(e) ++ "\n"
+      | GiveFloat(e)  -> "requirement f(n: integer, x: f32) -> f32\n  = " ++ float_text(e) ++ "\n"
 ```
 
 ## Examples: bits_source
 
 | body | result |
 |---|---|
-| GiveFloat(Made(N)) | "requirement f(n: int, x: f32) -> f32\n  = f32_from_bits(n)\n" |
-| GiveNumber(Bits(X)) | "requirement f(n: int, x: f32) -> int\n  = bits_of(x)\n" |
-| GiveFloat(Made(Packed(0, 127, 0))) | "requirement f(n: int, x: f32) -> f32\n  = f32_from_bits(1065353216)\n" |
-| GiveFloat(Made(Packed(1, 128, 4194304))) | "requirement f(n: int, x: f32) -> f32\n  = f32_from_bits(3225419776)\n" |
-| GiveFloat(Made(Next(Bits(X)))) | "requirement f(n: int, x: f32) -> f32\n  = f32_from_bits((bits_of(x) + 1))\n" |
-| GiveNumber(Bits(Negated(Made(N)))) | "requirement f(n: int, x: f32) -> int\n  = bits_of((-f32_from_bits(n)))\n" |
-| GiveNumber(Next(Next(N))) | "requirement f(n: int, x: f32) -> int\n  = ((n + 1) + 1)\n" |
+| GiveFloat(Made(N)) | "requirement f(n: integer, x: f32) -> f32\n  = f32_from_bits(n)\n" |
+| GiveNumber(Bits(X)) | "requirement f(n: integer, x: f32) -> integer\n  = bits(x)\n" |
+| GiveFloat(Made(Packed(0, 127, 0))) | "requirement f(n: integer, x: f32) -> f32\n  = f32_from_bits(1065353216)\n" |
+| GiveFloat(Made(Packed(1, 128, 4194304))) | "requirement f(n: integer, x: f32) -> f32\n  = f32_from_bits(3225419776)\n" |
+| GiveFloat(Made(Next(Bits(X)))) | "requirement f(n: integer, x: f32) -> f32\n  = f32_from_bits((bits(x) + 1))\n" |
+| GiveNumber(Bits(Negated(Made(N)))) | "requirement f(n: integer, x: f32) -> integer\n  = bits((-f32_from_bits(n)))\n" |
+| GiveNumber(Next(Next(N))) | "requirement f(n: integer, x: f32) -> integer\n  = ((n + 1) + 1)\n" |
 
 ## What the bits mean
 
@@ -120,28 +128,29 @@ The sign bit says the number is below zero. With everything else 0 it
 gives the zero below zero, which is equal to zero and has different
 bits.
 
-A number below 0 or above 4294967295 is not 32 bits, and making an f32
-from it is a fault.
+An Integer below 0 or above 4294967295 is not 32 bits, and making an f32
+from it is a fault, however far outside it is.
 
 `Parts` is an f32 taken apart.
 
 ```spec
-term Kept: int, 0..254
+term Kept: integer, 0..254
 
 term Held: Parts(negative: bool, exponent: Kept, fraction: Fraction)
 
 term FloatFound: Is(Held) | NoFloat
 
-term IntFound: Whole(int) | NoNumber
+term IntFound: Whole(integer) | NoNumber
 ```
 
 The value of the parts is worked out with ordinary f32 arithmetic. Every
-step of it is exact: a whole number below 2^24 is an f32, doubling and
+step of it is exact: an Integer below 2^24 is an f32, doubling and
 halving a power of two is exact, and the one product at the end is an
-f32 already, so nothing is rounded.
+f32 already, so nothing is rounded. Each number written out below meets
+an f32 and so is one.
 
 ```spec
-term Power: int, -149..127
+term Power: integer, -149..127
 
 define power(k: Power) -> f32
   = if k == 0 then 1.0
@@ -149,20 +158,25 @@ define power(k: Power) -> f32
     else 0.5 * power(k + 1)
 
 define worth(p: Held) -> f32
-  = let size = if p.exponent == 0 then to_f32(p.fraction) * power(-149)
-               else to_f32(8388608 + p.fraction) * power(p.exponent - 150) in
+  = let size = if p.exponent == 0 then f32(p.fraction) * power(-149)
+               else f32(8388608 + p.fraction) * power(p.exponent - 150) in
     if p.negative then -size else size
 ```
 
 Going the other way, an f32 is taken apart with arithmetic as well. A
 size of 2^-126 or more is halved or doubled until it lies from 1 up to
 2, counting the steps, and what is left gives the fraction. A smaller
-size is a whole number of steps of 2^-149.
+size is some number of steps of 2^-149.
+
+Arithmetic does not tell the two zeros apart, since they are equal. The
+text of a number does: it has a minus sign in front when the number is
+below zero, the zero below zero included. So the sign bit is set exactly
+when `below` holds.
 
 ```spec
-term Scaled: Scale(exponent: int, size: f32)
+term Scaled: Scale(exponent: integer, size: f32)
 
-define scaled(size: f32, exponent: int) -> Scaled
+define scaled(size: f32, exponent: integer) -> Scaled
   where size > 0.0
   = if size >= 2.0 then scaled(size * 0.5, exponent + 1)
     else if size < 1.0 then scaled(size * 2.0, exponent - 1)
@@ -170,24 +184,26 @@ define scaled(size: f32, exponent: int) -> Scaled
 
 term Single: f32, -340282350000000000000000000000000000000.0..340282350000000000000000000000000000000.0
 
+define below(x: Single) -> bool
+  = x < 0.0 or starts_with(text(x), "-")
+
 define apart(x: Single) -> Held
   = let size = abs(x) in
-    if size == 0.0 then Parts(false, 0, 0)
-    else if size < power(-126) then Parts(x < 0.0, 0, floor(size * power(100) * power(49)))
+    if size == 0.0 then Parts(below(x), 0, 0)
+    else if size < power(-126) then Parts(below(x), 0, floor(size * power(100) * power(49)))
     else let s = scaled(size, 0) in
-         Parts(x < 0.0, s.exponent + 127, floor(s.size * 8388608.0) - 8388608)
+         Parts(below(x), s.exponent + 127, floor(s.size * 8388608.0) - 8388608)
 ```
 
-A zero is taken apart as plain zero. Nothing in today's arithmetic tells
-the two zeros apart, so the argument x is never the zero below zero. The
-zero below zero is still reached, by negating zero and by its bits.
+The zero below zero is reached three ways: as the argument x, by
+negating zero, and by its bits.
 
 ## The answer
 
 ```spec
-define made(n: int) -> FloatFound
-  = if n < 0 or n > 4294967295 or n / 8388608 % 256 == 255 then NoFloat
-    else Is(Parts(n >= 2147483648, n / 8388608 % 256, n % 8388608))
+define made(n: integer) -> FloatFound
+  = if n < 0 or n > 4294967295 or n quot 8388608 rem 256 == 255 then NoFloat
+    else Is(Parts(n >= 2147483648, n quot 8388608 rem 256, n rem 8388608))
 
 define int_worth(e: IntExpr, n: Count, x: Single) -> IntFound
   = match e
@@ -210,9 +226,9 @@ define float_worth(e: FloatExpr, n: Count, x: Single) -> FloatFound
                          | Is(p)   -> Is(p with negative = not p.negative)
                          | NoFloat -> NoFloat)
 
-term Count: int, -1..4294967296
+term Count: integer, -1..4294967296
 
-term Value: Number(int) | Float(f32)
+term Value: Number(integer) | Float(f32)
 
 term Outcome: Fault | Gives(Value)
 
@@ -227,7 +243,8 @@ requirement bits_outcome(body: Body, n: Count, x: Single) -> Outcome
 ```
 
 An f32 answer is compared bit for bit, so the two zeros are different
-answers.
+answers. An Integer answer is a plain Integer: `Next` of the last 32
+bits is 4294967296 and no fault.
 
 ## Examples: bits_outcome
 
@@ -298,6 +315,7 @@ From the f32 to its bits.
 | body | n | x | result |
 |---|---|---|---|
 | GiveNumber(Bits(X)) | 0 | 0.0 | Gives(Number(0)) |
+| GiveNumber(Bits(X)) | 0 | -0.0 | Gives(Number(2147483648)) |
 | GiveNumber(Bits(X)) | 0 | 1.0 | Gives(Number(1065353216)) |
 | GiveNumber(Bits(X)) | 0 | -1.0 | Gives(Number(3212836864)) |
 | GiveNumber(Bits(X)) | 0 | 1.5 | Gives(Number(1069547520)) |
@@ -311,6 +329,7 @@ From the f32 to its bits.
 | GiveNumber(Bits(X)) | 0 | 0.000000000000000000000000000000000000011754942 | Gives(Number(8388607)) |
 | GiveNumber(Bits(X)) | 0 | 0.000000000000000000000000000000000000011754944 | Gives(Number(8388608)) |
 | GiveNumber(Bits(X)) | 0 | 340282350000000000000000000000000000000.0 | Gives(Number(2139095039)) |
+| GiveNumber(Bits(X)) | 0 | -0.000000000000000000000000000000000000000000001 | Gives(Number(2147483649)) |
 | GiveNumber(Bits(X)) | 0 | -340282350000000000000000000000000000000.0 | Gives(Number(4286578687)) |
 
 Negating changes the top bit and nothing else, for zero as well.
@@ -320,7 +339,10 @@ Negating changes the top bit and nothing else, for zero as well.
 | GiveNumber(Bits(Negated(X))) | 0 | 1.0 | Gives(Number(3212836864)) |
 | GiveNumber(Bits(Negated(X))) | 0 | -1.0 | Gives(Number(1065353216)) |
 | GiveNumber(Bits(Negated(X))) | 0 | 0.0 | Gives(Number(2147483648)) |
+| GiveNumber(Bits(Negated(X))) | 0 | -0.0 | Gives(Number(0)) |
 | GiveNumber(Bits(Negated(Negated(X)))) | 0 | 0.0 | Gives(Number(0)) |
+| GiveFloat(X) | 0 | -0.0 | Gives(Float(-0.0)) |
+| GiveFloat(Negated(X)) | 0 | -0.0 | Gives(Float(0.0)) |
 | GiveNumber(Bits(Negated(Made(N)))) | 2147483648 | 1.0 | Gives(Number(0)) |
 | GiveFloat(Negated(Made(N))) | 0 | 1.0 | Gives(Float(-0.0)) |
 | GiveFloat(Negated(Made(N))) | 2147483648 | 1.0 | Gives(Float(0.0)) |
@@ -328,7 +350,10 @@ Negating changes the top bit and nothing else, for zero as well.
 
 There and back, and one step on. The bits of an f32 above zero, plus
 one, are the next f32 above it. After the largest there is none. For an
-f32 below zero the next one is further from zero.
+f32 below zero the next one is further from zero, and for the zero
+below zero it is the first f32 below zero. The bits plus one are an
+Integer like any other, so past the last 32 bits they go on counting,
+and only making an f32 from them is a fault.
 
 | body | n | x | result |
 |---|---|---|---|
@@ -341,12 +366,18 @@ f32 below zero the next one is further from zero.
 | GiveFloat(Made(Next(Bits(X)))) | 0 | 340282330000000000000000000000000000000.0 | Gives(Float(340282350000000000000000000000000000000.0)) |
 | GiveFloat(Made(Next(Bits(X)))) | 0 | 340282350000000000000000000000000000000.0 | Fault |
 | GiveFloat(Made(Next(Bits(X)))) | 0 | -1.0 | Gives(Float(-1.0000001)) |
+| GiveFloat(Made(Next(Bits(X)))) | 0 | -0.0 | Gives(Float(-0.000000000000000000000000000000000000000000001)) |
+| GiveFloat(Made(Next(Bits(X)))) | 0 | -340282350000000000000000000000000000000.0 | Fault |
+| GiveNumber(Next(Bits(X))) | 0 | -340282350000000000000000000000000000000.0 | Gives(Number(4286578688)) |
+| GiveNumber(Next(N)) | 4294967295 | 1.0 | Gives(Number(4294967296)) |
+| GiveNumber(Next(Bits(Made(N)))) | 4286578687 | 1.0 | Gives(Number(4286578688)) |
 | GiveFloat(Made(Next(Next(Bits(X))))) | 0 | 1.0 | Gives(Float(1.0000002)) |
 | GiveNumber(Next(Next(N))) | 4294967296 | 1.0 | Gives(Number(4294967298)) |
 
 ## What always holds
 
-An f32 taken to its bits and back is the f32 it was.
+An f32 taken to its bits and back is the f32 it was, the zero below
+zero included.
 
 ```spec
 property for all x: Single:
@@ -365,18 +396,46 @@ property for all sign: Bit, fraction: Fraction:
   bits_outcome(GiveFloat(Made(Packed(sign, 255, fraction))), 0, 0.0) == Fault
 ```
 
-The bits of f32s that are zero or above are in the order of the f32s. So
-one more in the bits is a larger f32, until the largest.
+The bits of f32s whose sign bit is not set are in the order of the
+f32s. So one more in the bits is a larger f32, until the largest.
 
 ```spec
 define steps_up(x: Single) -> bool
-  where x >= 0.0
+  where not below(x)
   = match bits_outcome(GiveFloat(Made(Next(Bits(X)))), 0, x)
       | Gives(Float(y)) -> y > x
       | else            -> x == 340282350000000000000000000000000000000.0
 
 property for all x: Single:
-  x < 0.0 or steps_up(x)
+  below(x) or steps_up(x)
+```
+
+With the sign bit set, one more in the bits is an f32 further below
+zero, until the one furthest below.
+
+```spec
+define steps_down(x: Single) -> bool
+  where below(x)
+  = match bits_outcome(GiveFloat(Made(Next(Bits(X)))), 0, x)
+      | Gives(Float(y)) -> y < x
+      | else            -> x == -340282350000000000000000000000000000000.0
+
+property for all x: Single:
+  not below(x) or steps_down(x)
+```
+
+The bits are never below zero and never past 4294967295, and the sign
+bit is the top one.
+
+```spec
+define in_32_bits(o: Outcome, top: bool) -> bool
+  = match o
+      | Gives(Number(v)) -> if top then 2147483648 <= v and v <= 4294967295
+                            else 0 <= v and v <= 2147483647
+      | else             -> false
+
+property for all x: Single:
+  in_32_bits(bits_outcome(GiveNumber(Bits(X)), 0, x), below(x))
 ```
 
 Negating an f32 adds or takes away the top bit.
@@ -399,15 +458,28 @@ is given those lines as a whole spec and asked only whether it is one.
 
 The rules:
 
-- The function from bits takes one int and gives an f32. The int may be
-  a number written out, a name, a term that is an int, or any other
-  expression that gives one.
-- The function to bits takes one f32 and gives an int.
-- Neither takes anything else. A text is not bits, and an int has no
-  bits to ask for. Nor does a wider float or a whole number of any size:
-  only an f32 is taken apart this way.
+- The function from bits takes one Integer and gives an f32. The Integer
+  may be a number written out, of any length, a name, a term, or any
+  other expression that gives one. It may be of any type for an Integer,
+  plain or sized. A Number is taken too, and checked by its value. So an
+  Integer that is not 32 bits is accepted here, and is a fault when it
+  is asked for.
+- The function to bits takes one f32, or one f64, and gives a plain
+  Integer. That may be used as a Natural, checked by its value. To have
+  it in a sized type, the name of the type is written.
+- Only a sized type for a Real has bits. A plain Real has no stated
+  precision, so the checker refuses it, and with it a Real written out
+  that has met no sized type, and arithmetic that mixes an f32 with an
+  Integer. A written Real beside an f32 is an f32, and an f32 with an
+  f64 is an f64, so those have bits. An Integer and a Number have none.
+- Neither function takes anything else. A text is not bits and has none,
+  and an f32 is not the bits of one.
+- An f32 is not used where an Integer is needed, nor the bits where an
+  f32 is.
 - Both names are taken, like those of every built-in function. A spec
-  may not define its own.
+  may not define its own. The older name bits_of is not built in: a
+  spec that uses it is refused like any unknown name, and a spec may
+  define its own.
 
 ```spec
 term Trial:
@@ -415,70 +487,105 @@ term Trial:
   | ToBits
   | ThereAndBack
   | BackAndThere
-  | FromNumber
-  | OfNumber
+  | FromWritten
+  | FromLong
+  | OfWrittenSingle
   | FromTerm
   | OfTerm
   | NextAbove
-  | FromFloat
+  | FromNatural
+  | FromSized
+  | FromSigned
+  | FromNumber
+  | OfDouble
+  | OfWidened
+  | OfProduct
+  | OfBoth
+  | BitsAsNatural
+  | BitsWrittenAsSized
+  | OwnBitsOf
+  | FromSingle
+  | FromDouble
+  | FromReal
+  | FromWrittenReal
   | FromText
   | FromBool
   | FromTwo
   | FromNone
-  | FromFractionalNumber
-  | OfInt
-  | OfWholeNumber
+  | OfInteger
+  | OfSized
+  | OfWrittenInteger
+  | OfWrittenReal
+  | OfReal
+  | OfNumber
+  | OfMixed
   | OfText
   | OfTwo
-  | OfDouble
-  | OfBig
-  | FromBig
-  | BitsAsFloat
-  | FloatAsBits
+  | OfNone
+  | BitsAsSingle
+  | BitsAsSized
+  | SingleAsBits
+  | OldName
   | FromTaken
-  | OfTaken
+  | BitsTaken
 
 requirement bits_trial(trial: Trial) -> text
   = match trial
-      | FromBits             -> "define h(n: int) -> f32 = f32_from_bits(n)\n"
-      | ToBits               -> "define h(x: f32) -> int = bits_of(x)\n"
-      | ThereAndBack         -> "define h(x: f32) -> f32 = f32_from_bits(bits_of(x))\n"
-      | BackAndThere         -> "define h(n: int) -> int = bits_of(f32_from_bits(n))\n"
-      | FromNumber           -> "define h() -> f32 = f32_from_bits(1065353216) + 1.0\n"
-      | OfNumber             -> "define h() -> int = bits_of(1.5) + 1\n"
-      | FromTerm             -> "term Pattern: int, 0..2139095039\ndefine h(p: Pattern) -> f32 = f32_from_bits(p)\n"
-      | OfTerm               -> "term Force: f32, 0.0..9.0\ndefine h(x: Force) -> int = bits_of(x)\n"
-      | NextAbove            -> "define h(x: f32) -> f32 = f32_from_bits(bits_of(x) + 1)\n"
-      | FromFloat            -> "define h(x: f32) -> f32 = f32_from_bits(x)\n"
-      | FromText             -> "define h(t: text) -> f32 = f32_from_bits(t)\n"
-      | FromBool             -> "define h(c: bool) -> f32 = f32_from_bits(c)\n"
-      | FromTwo              -> "define h(n: int) -> f32 = f32_from_bits(n, n)\n"
-      | FromNone             -> "define h() -> f32 = f32_from_bits()\n"
-      | FromFractionalNumber -> "define h() -> f32 = f32_from_bits(1.0)\n"
-      | OfInt                -> "define h(n: int) -> int = bits_of(n)\n"
-      | OfWholeNumber        -> "define h() -> int = bits_of(1)\n"
-      | OfText               -> "define h(t: text) -> int = bits_of(t)\n"
-      | OfTwo                -> "define h(x: f32) -> int = bits_of(x, x)\n"
-      | OfDouble             -> "define h(x: f32) -> int = bits_of(to_f64(x))\n"
-      | OfBig                -> "define h(n: int) -> int = bits_of(to_big(n))\n"
-      | FromBig              -> "define h(n: int) -> f32 = f32_from_bits(to_big(n))\n"
-      | BitsAsFloat          -> "define h(x: f32) -> f32 = bits_of(x)\n"
-      | FloatAsBits          -> "define h(n: int) -> int = f32_from_bits(n)\n"
-      | FromTaken            -> "define f32_from_bits(n: int) -> int = n\n"
-      | OfTaken              -> "define bits_of(x: f32) -> int = 0\n"
+      | FromBits           -> "define h(n: integer) -> f32 = f32_from_bits(n)\n"
+      | ToBits             -> "define h(x: f32) -> integer = bits(x)\n"
+      | ThereAndBack       -> "define h(x: f32) -> f32 = f32_from_bits(bits(x))\n"
+      | BackAndThere       -> "define h(n: integer) -> integer = bits(f32_from_bits(n))\n"
+      | FromWritten        -> "define h() -> f32 = f32_from_bits(1065353216) + 1.0\n"
+      | FromLong           -> "define h() -> f32 = f32_from_bits(99999999999999999999)\n"
+      | OfWrittenSingle    -> "define h() -> integer = bits(f32(1.5)) + 1\n"
+      | FromTerm           -> "term Pattern: integer, 0..2139095039\ndefine h(p: Pattern) -> f32 = f32_from_bits(p)\n"
+      | OfTerm             -> "term Force: f32, 0.0..9.0\ndefine h(x: Force) -> integer = bits(x)\n"
+      | NextAbove          -> "define h(x: f32) -> f32 = f32_from_bits(bits(x) + 1)\n"
+      | FromNatural        -> "define h(n: natural) -> f32 = f32_from_bits(n)\n"
+      | FromSized          -> "define h(n: u32) -> f32 = f32_from_bits(n)\n"
+      | FromSigned         -> "define h(n: i64) -> f32 = f32_from_bits(n)\n"
+      | FromNumber         -> "define h(n: number) -> f32 = f32_from_bits(n)\n"
+      | OfDouble           -> "define h(d: f64) -> integer = bits(d)\n"
+      | OfWidened          -> "define h(x: f32) -> integer = bits(f64(x))\n"
+      | OfProduct          -> "define h(x: f32) -> integer = bits(x * 1.5)\n"
+      | OfBoth             -> "define h(x: f32, d: f64) -> integer = bits(x + d)\n"
+      | BitsAsNatural      -> "define h(x: f32) -> natural = bits(x)\n"
+      | BitsWrittenAsSized -> "define h(x: f32) -> u32 = u32(bits(x))\n"
+      | OwnBitsOf          -> "define bits_of(x: f32) -> integer = bits(x)\n"
+      | FromSingle         -> "define h(x: f32) -> f32 = f32_from_bits(x)\n"
+      | FromDouble         -> "define h(d: f64) -> f32 = f32_from_bits(d)\n"
+      | FromReal           -> "define h(x: real) -> f32 = f32_from_bits(x)\n"
+      | FromWrittenReal    -> "define h() -> f32 = f32_from_bits(1.0)\n"
+      | FromText           -> "define h(t: text) -> f32 = f32_from_bits(t)\n"
+      | FromBool           -> "define h(c: bool) -> f32 = f32_from_bits(c)\n"
+      | FromTwo            -> "define h(n: integer) -> f32 = f32_from_bits(n, n)\n"
+      | FromNone           -> "define h() -> f32 = f32_from_bits()\n"
+      | OfInteger          -> "define h(n: integer) -> integer = bits(n)\n"
+      | OfSized            -> "define h(n: u32) -> integer = bits(n)\n"
+      | OfWrittenInteger   -> "define h() -> integer = bits(1)\n"
+      | OfWrittenReal      -> "define h() -> integer = bits(1.5) + 1\n"
+      | OfReal             -> "define h(x: real) -> integer = bits(x)\n"
+      | OfNumber           -> "define h(x: number) -> integer = bits(x)\n"
+      | OfMixed            -> "define h(x: f32, n: integer) -> integer = bits(x * n)\n"
+      | OfText             -> "define h(t: text) -> integer = bits(t)\n"
+      | OfTwo              -> "define h(x: f32) -> integer = bits(x, x)\n"
+      | OfNone             -> "define h() -> integer = bits()\n"
+      | BitsAsSingle       -> "define h(x: f32) -> f32 = bits(x)\n"
+      | BitsAsSized        -> "define h(x: f32) -> u32 = bits(x)\n"
+      | SingleAsBits       -> "define h(n: integer) -> integer = f32_from_bits(n)\n"
+      | OldName            -> "define h(x: f32) -> integer = bits_of(x)\n"
+      | FromTaken          -> "define f32_from_bits(n: integer) -> integer = n\n"
+      | BitsTaken          -> "define bits(x: f32) -> integer = 0\n"
 
 requirement bits_accepted(trial: Trial) -> bool
   = match trial
-      | FromBits     -> true
-      | ToBits       -> true
-      | ThereAndBack -> true
-      | BackAndThere -> true
-      | FromNumber   -> true
-      | OfNumber     -> true
-      | FromTerm     -> true
-      | OfTerm       -> true
-      | NextAbove    -> true
-      | else         -> false
+      | FromBits | ToBits | ThereAndBack | BackAndThere -> true
+      | FromWritten | FromLong | OfWrittenSingle -> true
+      | FromTerm | OfTerm | NextAbove -> true
+      | FromNatural | FromSized | FromSigned | FromNumber -> true
+      | OfDouble | OfWidened | OfProduct | OfBoth -> true
+      | BitsAsNatural | BitsWrittenAsSized | OwnBitsOf -> true
+      | else -> false
 ```
 
 ## Examples: bits_accepted
@@ -488,39 +595,52 @@ requirement bits_accepted(trial: Trial) -> bool
 | FromBits | true |
 | ToBits | true |
 | ThereAndBack | true |
-| FromNumber | true |
-| OfNumber | true |
+| FromWritten | true |
+| FromLong | true |
+| OfWrittenSingle | true |
 | NextAbove | true |
-| FromFloat | false |
-| FromFractionalNumber | false |
-| OfInt | false |
-| OfWholeNumber | false |
+| FromSized | true |
+| FromNumber | true |
+| OfDouble | true |
+| OfProduct | true |
+| BitsAsNatural | true |
+| BitsWrittenAsSized | true |
+| OwnBitsOf | true |
+| FromSingle | false |
+| FromReal | false |
+| FromWrittenReal | false |
+| OfInteger | false |
+| OfWrittenInteger | false |
+| OfWrittenReal | false |
+| OfReal | false |
+| OfMixed | false |
 | OfText | false |
-| OfDouble | false |
-| FromBig | false |
-| BitsAsFloat | false |
+| BitsAsSingle | false |
+| BitsAsSized | false |
+| SingleAsBits | false |
+| OldName | false |
 | FromTaken | false |
-| OfTaken | false |
+| BitsTaken | false |
 
 ## Not checked
 
-- The bits of the zero below zero when it arrives as an argument. A spec
-  written in today's Shall cannot tell it from plain zero, so the answer
-  above treats the argument x as plain zero, and no generated f32 is the
-  other one. Its bits are checked where it is made inside the spec, by
-  negating zero and from the number 2147483648.
+- An Integer far outside 32 bits. Here n goes one step past each end.
+  The conversions file hands over Integers of any size.
 - The smallest f32s as an argument, except in the examples. Generated
   f32s are spread over the whole range, so few are small. Every exponent
   is reached the other way, from the bits.
-- The bits of an f64. There is no way to ask for them.
+- The bits of an f64, and the f64 for some bits. The conversions file
+  says what they are.
 - What the checker says when it refuses a spec. Only that it does.
 
 ## Open questions
 
-- [x] What are the two functions called? As written at the top of this file. The one that gives an f32 is named for what it gives and what it takes. The other is named as the functions that read a text are, by what it gives of its argument.
-- [x] What is the number? The 32 bits read as one whole number, sign bit highest, from 0 to 4294967295. It is never below zero, so no arithmetic on it can go wrong by its sign.
-- [x] What of a number that is not 32 bits? A fault, like any other argument a function cannot answer.
+- [x] What are the two functions called? As written at the top of this file. The one that gives an f32 is named for what it gives and what it takes. The other is the one short word, since the type of its argument says how many bits are meant.
+- [x] What is the number? The 32 bits read as one Integer, sign bit highest, from 0 to 4294967295. It is never below zero, and it is a plain Integer, so no arithmetic on it can go wrong by its sign or its size.
+- [x] What of an Integer that is not 32 bits? A fault, like any other argument a function cannot answer. The checker does not look at the size of an Integer, so it is never refused.
 - [x] What of bits that are an infinity or not a number? A fault. Such a value cannot exist in a spec, so there is nothing to give.
 - [x] Do the two zeros have different bits? Yes: 0 and 2147483648. They are still equal when compared as f32s.
-- [x] Is there the same for an f64? No. Its 64 bits do not fit an int that is above zero, and nothing yet needs them. An f64 is reached through arithmetic and through the f32 nearest to it.
-- [x] How can a spec without these functions say what they give? With arithmetic. The f32 for some bits is a whole number below 2^24 times a power of two, and each step of working that out in f32 is exact. The bits of an f32 are found by halving and doubling it.
+- [x] Can a spec tell the two zeros apart without their bits? Yes, by their text. The text of the zero below zero has a minus sign in front.
+- [x] Has a Real written out bits? Not until it has a precision. Standing alone it is a plain Real, and the checker refuses. Handed to the name of the 32-bit type, or beside an f32, it is an f32 and has 32 bits.
+- [x] Is there the same for an f64? Yes. The same word gives its 64 bits, and a second function makes an f64 from them. The conversions file pins both.
+- [x] How can a spec without these functions say what they give? With arithmetic. The f32 for some bits is an Integer below 2^24 times a power of two, and each step of working that out in f32 is exact. The bits of an f32 are found by halving and doubling it.

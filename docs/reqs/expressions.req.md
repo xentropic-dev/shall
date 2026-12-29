@@ -17,7 +17,7 @@ but it can invent trees. So every requirement here takes an `Expr`: the
 tree an expression stands for.
 
 ```spec
-term Small: int, 0..20
+term Small: integer, 0..20
 term Word:  text, 1..1 chars of "abc"
 
 term Operator:
@@ -63,7 +63,8 @@ def parts(e):
 ## Writing and reading
 
 Operators bind in this order, loosest first: `implies`; `or`; `and`;
-`not`; the comparisons; `++`; `+` and `-`; `*`, `/` and `%`. A minus
+`not`; the comparisons; `++`; `+` and `-`; `*`, `/` and `rem`. The
+words `div`, `mod`, `quot` and `rem` bind like `*`. A minus
 sign in front of a value binds tighter than all of them. Operators of
 the same strength group from the left, except `implies`, which groups
 from the right. An `if` or a `let` reaches as far right as it can, so
@@ -83,9 +84,9 @@ The tables first: how strongly each operator binds, and how each
 operator and each function is written.
 
 ```spec
-term Position: int, 0..3
+term Position: integer, 0..3
 
-define precedence(o: Operator) -> int
+define precedence(o: Operator) -> integer
   = match o
       | Implies -> 1
       | Or      -> 2
@@ -114,7 +115,7 @@ define symbol(o: Operator) -> text
       | Sub     -> "-"
       | Mul     -> "*"
       | Div     -> "/"
-      | Rem     -> "%"
+      | Rem     -> "rem"
 
 define function_name(f: Function) -> text
   = match f
@@ -123,8 +124,8 @@ define function_name(f: Function) -> text
       | Abs      -> "abs"
       | Len      -> "len"
       | Floor    -> "floor"
-      | ToF32    -> "to_f32"
-      | ToText   -> "to_text"
+      | ToF32    -> "f32"
+      | ToText   -> "text"
       | CharAt   -> "char_at"
       | At       -> "at"
       | Sqrt     -> "sqrt"
@@ -161,7 +162,7 @@ define bare_after_not(e: Expr) -> bool
       | Bin(o, l, r) -> precedence(o) >= 5
       | else         -> is_atom(e)
 
-define bare_operand(e: Expr, parent: int, tighter: bool) -> bool
+define bare_operand(e: Expr, parent: integer, tighter: bool) -> bool
   = match e
       | Neg(x)       -> true
       | Not(x)       -> parent <= 3
@@ -171,7 +172,7 @@ define bare_operand(e: Expr, parent: int, tighter: bool) -> bool
 define in_parentheses(e: Expr, bare: bool) -> text
   = if bare then written(e) else "(" ++ written(e) ++ ")"
 
-define operand(e: Expr, parent: int, tighter: bool) -> text
+define operand(e: Expr, parent: integer, tighter: bool) -> text
   = in_parentheses(e, bare_operand(e, parent, tighter))
 
 -- Two minus signs side by side would start a comment.
@@ -187,8 +188,8 @@ define joined(args: Args, i: Position) -> text
 
 requirement written(e: Expr) -> text
   = match e
-      | Int(n)        -> to_text(n)
-      | Float(n)      -> to_text(n) ++ ".5"
+      | Int(n)        -> text(n)
+      | Float(n)      -> text(n) ++ ".5"
       | Bool(b)       -> if b then "true" else "false"
       | Text(w)       -> "\"" ++ w ++ "\""
       | Var(w)        -> w
@@ -278,7 +279,7 @@ term Checked: Well(Type) | IllTyped
 The rules:
 
 - Arithmetic needs two ints or two f32s, never one of each, and gives the
-  same. `%` needs two ints.
+  same. `rem` needs two ints.
 - `++` joins two texts or two lists of the same kind.
 - `==` and `!=` need two values of the same type. The other comparisons
   need two ints or two f32s.
@@ -457,7 +458,7 @@ A well-typed expression either gives a value or goes wrong. The given
 names hold 3, "ab" and true.
 
 ```spec
-term V: VInt(int) | VF32(f32) | VText(text) | VBool(bool) | VList(list of V)
+term V: VInt(integer) | VF32(f32) | VText(text) | VBool(bool) | VList(list of V)
 
 term Outcome: Gives(V) | Fault | Ill
 
@@ -467,7 +468,7 @@ requirement value_of(e: Expr) -> Outcome in python
 The rules:
 
 - An int is a 64-bit signed integer. A result that does not fit is a
-  fault. Integer `/` rounds toward zero and `%` takes the sign of its
+  fault. Integer `/` rounds toward zero and `rem` takes the sign of its
   left side. Dividing by zero is a fault.
 - An f32 is IEEE 754 single precision. Each operation is rounded on its
   own, to nearest, ties to even. A result that is infinite or not a
@@ -769,7 +770,8 @@ property for all e: Expr: (type_of(e) == IllTyped) == (value_of(e) == Ill)
 - Terms with cases, `match`, and one requirement calling another. Those
   need a whole spec around the expression, not an expression alone.
 - The functions not listed in `Function`: `ceil`, `trunc`, `starts_with`,
-  `ends_with`, `code`, `char`, `f32_of` and `fits_f32`.
+  `ends_with`, `code`, `char`, `bits` and the names of the types other
+  than `f32`.
 - Whether an implementation refuses a tree that breaks its terms. Shall
   does not yet invent broken values for a term with cases.
 

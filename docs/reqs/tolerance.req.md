@@ -59,22 +59,22 @@ An amount is written here as a count, or as a count and so many
 thousandths: `Fraction(0, 10)` is 0.010.
 
 ```spec
-term Positive:    int, 1..300
-term Small:       int, 0..300
-term Thousandths: int, 1..999
-term Parts:       int, 0..999
+term Positive:    integer, 1..300
+term Small:       integer, 0..300
+term Thousandths: integer, 1..999
+term Parts:       integer, 0..999
 
 term Written: Count(Positive) | Fraction(Small, Thousandths)
 
 term Stated: Within(Written) | Share(Written)
 
 define three_digits(k: Parts) -> text
-  = if k < 10 then "00" ++ to_text(k) else if k < 100 then "0" ++ to_text(k) else to_text(k)
+  = if k < 10 then "00" ++ text(k) else if k < 100 then "0" ++ text(k) else text(k)
 
 define written_text(w: Written) -> text
   = match w
-      | Count(n)       -> to_text(n)
-      | Fraction(n, k) -> to_text(n) ++ "." ++ three_digits(k)
+      | Count(n)       -> text(n)
+      | Fraction(n, k) -> text(n) ++ "." ++ three_digits(k)
 
 define stated_text(s: Stated) -> text
   = match s
@@ -87,22 +87,22 @@ Real is an Integer over a power of two, found by doubling it until
 nothing is left after the point.
 
 ```spec
-term Exact: Over(top: big, bottom: big)
+term Exact: Over(top: integer, bottom: integer)
 
 define exact_of(d: f64) -> Exact
-  where abs(d) < to_f64(4611686018427387904)
-  = if to_f64(trunc(d)) == d then Over(to_big(trunc(d)), to_big(1))
-    else let twice = exact_of(d * to_f64(2)) in
-         Over(twice.top, twice.bottom * to_big(2))
+  where abs(d) < f64(4611686018427387904)
+  = if f64(trunc(d)) == d then Over(trunc(d), 1)
+    else let twice = exact_of(d * f64(2)) in
+         Over(twice.top, twice.bottom * 2)
 
 -- The Real nearest to a count and so many thousandths: both numbers
 -- are held exactly, so one division gives it.
 define thousandths(n: Small, k: Parts) -> f64
-  = to_f64(n * 1000 + k) / to_f64(1000)
+  = f64(n * 1000 + k) / f64(1000)
 
 define written_exact(w: Written) -> Exact
   = match w
-      | Count(n)       -> Over(to_big(n), to_big(1))
+      | Count(n)       -> Over(n, 1)
       | Fraction(n, k) -> exact_of(thousandths(n, k))
 
 define apart(l: Exact, r: Exact) -> Exact
@@ -114,7 +114,7 @@ define at_most(x: Exact, y: Exact) -> bool
 define near(l: Exact, s: Stated, r: Exact) -> bool
   = match s
       | Within(w) -> at_most(apart(l, r), written_exact(w))
-      | Share(w)  -> at_most(Over(apart(l, r).top * to_big(100), apart(l, r).bottom),
+      | Share(w)  -> at_most(Over(apart(l, r).top * 100, apart(l, r).bottom),
                              Over(written_exact(w).top * abs(r.top), written_exact(w).bottom * r.bottom))
 ```
 
@@ -158,13 +158,13 @@ Integer. The answer is always a bool: nothing here is a fault.
 
 ```spec
 term Reading: f64, -1000.0..1000.0
-term Tally:   big, -1000..1000
+term Tally:   integer, -1000..1000
 
 define side_exact(s: Side, a: Reading, b: Reading, n: Tally) -> Exact
   = match s
       | A -> exact_of(a)
       | B -> exact_of(b)
-      | N -> Over(n, to_big(1))
+      | N -> Over(n, 1)
 
 requirement within_outcome(left: Side, amount: Stated, right: Side, a: Reading, b: Reading, n: Tally) -> bool
   = near(side_exact(left, a, b, n), amount, side_exact(right, a, b, n))
@@ -180,47 +180,47 @@ next Real further off is not.
 
 | left | amount | right | a | b | n | result |
 |---|---|---|---|---|---|---|
-| A | Within(Fraction(0, 10)) | B | to_f64(5.0) | to_f64(5.0) | to_big(0) | true |
-| A | Within(Fraction(0, 10)) | B | to_f64(501) / to_f64(100) | to_f64(5.0) | to_big(0) | true |
-| A | Within(Fraction(0, 10)) | B | to_f64(499) / to_f64(100) | to_f64(5.0) | to_big(0) | true |
-| A | Within(Fraction(0, 10)) | B | to_f64(502) / to_f64(100) | to_f64(5.0) | to_big(0) | false |
-| A | Within(Fraction(0, 10)) | B | to_f64(498) / to_f64(100) | to_f64(5.0) | to_big(0) | false |
-| A | Within(Fraction(0, 500)) | B | to_f64(1.5) | to_f64(1.0) | to_big(0) | true |
-| A | Within(Fraction(0, 500)) | B | to_f64(0.5) | to_f64(1.0) | to_big(0) | true |
-| A | Within(Fraction(0, 500)) | B | to_f64(1.5) + to_f64(1) / to_f64(4503599627370496) | to_f64(1.0) | to_big(0) | false |
-| A | Within(Fraction(0, 500)) | B | to_f64(1.75) | to_f64(1.0) | to_big(0) | false |
-| A | Within(Count(5)) | B | to_f64(-2.5) | to_f64(2.5) | to_big(0) | true |
-| A | Within(Count(5)) | B | to_f64(-2.75) | to_f64(2.5) | to_big(0) | false |
-| A | Within(Count(1)) | A | to_f64(7.5) | to_f64(0) | to_big(0) | true |
+| A | Within(Fraction(0, 10)) | B | f64(5.0) | f64(5.0) | 0 | true |
+| A | Within(Fraction(0, 10)) | B | f64(501) / f64(100) | f64(5.0) | 0 | true |
+| A | Within(Fraction(0, 10)) | B | f64(499) / f64(100) | f64(5.0) | 0 | true |
+| A | Within(Fraction(0, 10)) | B | f64(502) / f64(100) | f64(5.0) | 0 | false |
+| A | Within(Fraction(0, 10)) | B | f64(498) / f64(100) | f64(5.0) | 0 | false |
+| A | Within(Fraction(0, 500)) | B | f64(1.5) | f64(1.0) | 0 | true |
+| A | Within(Fraction(0, 500)) | B | f64(0.5) | f64(1.0) | 0 | true |
+| A | Within(Fraction(0, 500)) | B | f64(1.5) + f64(1) / f64(4503599627370496) | f64(1.0) | 0 | false |
+| A | Within(Fraction(0, 500)) | B | f64(1.75) | f64(1.0) | 0 | false |
+| A | Within(Count(5)) | B | f64(-2.5) | f64(2.5) | 0 | true |
+| A | Within(Count(5)) | B | f64(-2.75) | f64(2.5) | 0 | false |
+| A | Within(Count(1)) | A | f64(7.5) | f64(0) | 0 | true |
 
 An Integer on either side.
 
 | left | amount | right | a | b | n | result |
 |---|---|---|---|---|---|---|
-| N | Within(Fraction(0, 500)) | A | to_f64(2.5) | to_f64(0) | to_big(3) | true |
-| N | Within(Fraction(0, 500)) | A | to_f64(2.25) | to_f64(0) | to_big(3) | false |
-| A | Within(Count(2)) | N | to_f64(-5.0) | to_f64(0) | to_big(-3) | true |
-| N | Within(Count(1)) | N | to_f64(0) | to_f64(0) | to_big(1000) | true |
+| N | Within(Fraction(0, 500)) | A | f64(2.5) | f64(0) | 3 | true |
+| N | Within(Fraction(0, 500)) | A | f64(2.25) | f64(0) | 3 | false |
+| A | Within(Count(2)) | N | f64(-5.0) | f64(0) | -3 | true |
+| N | Within(Count(1)) | N | f64(0) | f64(0) | 1000 | true |
 
 A share is of the number on the right. Ten per cent of 200 is 20, and of
 -200 it is 20 as well. Of zero it is nothing.
 
 | left | amount | right | a | b | n | result |
 |---|---|---|---|---|---|---|
-| A | Share(Count(10)) | B | to_f64(220) | to_f64(200) | to_big(0) | true |
-| A | Share(Count(10)) | B | to_f64(180) | to_f64(200) | to_big(0) | true |
-| A | Share(Count(10)) | B | to_f64(220.5) | to_f64(200) | to_big(0) | false |
-| A | Share(Count(10)) | B | to_f64(-220) | to_f64(-200) | to_big(0) | true |
-| A | Share(Count(10)) | B | to_f64(-179.5) | to_f64(-200) | to_big(0) | false |
-| A | Share(Count(10)) | B | to_f64(200) | to_f64(220) | to_big(0) | true |
-| A | Share(Count(10)) | B | to_f64(200) | to_f64(223) | to_big(0) | false |
-| A | Share(Count(10)) | B | to_f64(0) | to_f64(0) | to_big(0) | true |
-| A | Share(Count(10)) | B | to_f64(1) / to_f64(1024) | to_f64(0) | to_big(0) | false |
-| A | Share(Count(300)) | B | to_f64(0) | to_f64(1) | to_big(0) | true |
-| A | Share(Fraction(0, 500)) | B | to_f64(201) | to_f64(200) | to_big(0) | true |
-| A | Share(Fraction(0, 500)) | B | to_f64(201.5) | to_f64(200) | to_big(0) | false |
-| A | Share(Count(50)) | N | to_f64(3) | to_f64(0) | to_big(2) | true |
-| A | Share(Count(50)) | N | to_f64(3.5) | to_f64(0) | to_big(2) | false |
+| A | Share(Count(10)) | B | f64(220) | f64(200) | 0 | true |
+| A | Share(Count(10)) | B | f64(180) | f64(200) | 0 | true |
+| A | Share(Count(10)) | B | f64(220.5) | f64(200) | 0 | false |
+| A | Share(Count(10)) | B | f64(-220) | f64(-200) | 0 | true |
+| A | Share(Count(10)) | B | f64(-179.5) | f64(-200) | 0 | false |
+| A | Share(Count(10)) | B | f64(200) | f64(220) | 0 | true |
+| A | Share(Count(10)) | B | f64(200) | f64(223) | 0 | false |
+| A | Share(Count(10)) | B | f64(0) | f64(0) | 0 | true |
+| A | Share(Count(10)) | B | f64(1) / f64(1024) | f64(0) | 0 | false |
+| A | Share(Count(300)) | B | f64(0) | f64(1) | 0 | true |
+| A | Share(Fraction(0, 500)) | B | f64(201) | f64(200) | 0 | true |
+| A | Share(Fraction(0, 500)) | B | f64(201.5) | f64(200) | 0 | false |
+| A | Share(Count(50)) | N | f64(3) | f64(0) | 2 | true |
+| A | Share(Count(50)) | N | f64(3.5) | f64(0) | 2 | false |
 
 Closeness by an amount is the same either way round, and a number is
 within any amount of itself. Closeness by a share is not the same either
@@ -228,7 +228,7 @@ way round, as 200 and 220 above show.
 
 ```spec
 property for all amount: Written, a: Reading, b: Reading:
-  within_outcome(A, Within(amount), B, a, b, to_big(0)) == within_outcome(B, Within(amount), A, a, b, to_big(0))
+  within_outcome(A, Within(amount), B, a, b, 0) == within_outcome(B, Within(amount), A, a, b, 0)
 
 property for all amount: Stated, s: Side, a: Reading, b: Reading, n: Tally:
   within_outcome(s, amount, s, a, b, n)
@@ -344,7 +344,7 @@ define fits(h: How, v: Num) -> bool
                                          | AsNumber(_) -> true
                                          | else        -> false)
       | Part(d)  -> if h == AsInteger then false
-                    else if h == AsSingle then to_f64(to_f32(d)) == d
+                    else if h == AsSingle then f64(f32(d)) == d
                     else true
 
 define untolerated(h: How, v: Num) -> bool
@@ -354,7 +354,7 @@ define untolerated(h: How, v: Num) -> bool
 
 define exact(v: Num) -> Exact
   = match v
-      | Whole(n) -> Over(n, to_big(1))
+      | Whole(n) -> Over(n, 1)
       | Part(d)  -> exact_of(d)
 
 define same_number(e: Num, g: Num) -> bool
@@ -366,7 +366,7 @@ define same_bits(e: Num, g: Num) -> bool
       | Whole(_) -> false
       | Part(x)  -> (match g
                        | Whole(_) -> false
-                       | Part(y)  -> x == y and bits_of(to_f32(x)) / 2147483648 == bits_of(to_f32(y)) / 2147483648)
+                       | Part(y)  -> x == y and bits(f32(x)) quot 2147483648 == bits(f32(y)) quot 2147483648)
 
 define tolerated(t: Tolerance, e: Num, g: Num) -> bool
   = match t
@@ -429,17 +429,17 @@ A plain Real with a tolerance, by an amount and by a share.
 
 | shape | right | given | result |
 |---|---|---|---|
-| One(AsReal(Tolerated(Within(Fraction(0, 10))))) | Single(Part(to_f64(5.0))) | Single(Part(to_f64(5.0))) | Same |
-| One(AsReal(Tolerated(Within(Fraction(0, 10))))) | Single(Part(to_f64(5.0))) | Single(Part(to_f64(501) / to_f64(100))) | Same |
-| One(AsReal(Tolerated(Within(Fraction(0, 10))))) | Single(Part(to_f64(5.0))) | Single(Part(to_f64(502) / to_f64(100))) | Different |
-| One(AsReal(Tolerated(Within(Fraction(0, 10))))) | Single(Part(to_f64(5.0))) | Single(Whole(to_big(5))) | Same |
-| One(AsReal(Tolerated(Within(Fraction(0, 10))))) | Single(Part(to_f64(5.0))) | Single(Whole(to_big(6))) | Different |
-| One(AsReal(Tolerated(Share(Count(10))))) | Single(Part(to_f64(200))) | Single(Part(to_f64(220))) | Same |
-| One(AsReal(Tolerated(Share(Count(10))))) | Single(Part(to_f64(220))) | Single(Part(to_f64(200))) | Same |
-| One(AsReal(Tolerated(Share(Count(10))))) | Single(Part(to_f64(200))) | Single(Part(to_f64(221))) | Different |
-| One(AsReal(Tolerated(Share(Count(10))))) | Single(Part(to_f64(0))) | Single(Part(to_f64(0))) | Same |
-| One(AsReal(Tolerated(Share(Count(10))))) | Single(Part(to_f64(0))) | Single(Part(to_f64(1) / to_f64(1024))) | Different |
-| One(AsReal(Tolerated(Within(Count(1))))) | Single(Part(to_f64(0))) | Single(Part(-to_f64(0))) | Same |
+| One(AsReal(Tolerated(Within(Fraction(0, 10))))) | Single(Part(f64(5.0))) | Single(Part(f64(5.0))) | Same |
+| One(AsReal(Tolerated(Within(Fraction(0, 10))))) | Single(Part(f64(5.0))) | Single(Part(f64(501) / f64(100))) | Same |
+| One(AsReal(Tolerated(Within(Fraction(0, 10))))) | Single(Part(f64(5.0))) | Single(Part(f64(502) / f64(100))) | Different |
+| One(AsReal(Tolerated(Within(Fraction(0, 10))))) | Single(Part(f64(5.0))) | Single(Whole(5)) | Same |
+| One(AsReal(Tolerated(Within(Fraction(0, 10))))) | Single(Part(f64(5.0))) | Single(Whole(6)) | Different |
+| One(AsReal(Tolerated(Share(Count(10))))) | Single(Part(f64(200))) | Single(Part(f64(220))) | Same |
+| One(AsReal(Tolerated(Share(Count(10))))) | Single(Part(f64(220))) | Single(Part(f64(200))) | Same |
+| One(AsReal(Tolerated(Share(Count(10))))) | Single(Part(f64(200))) | Single(Part(f64(221))) | Different |
+| One(AsReal(Tolerated(Share(Count(10))))) | Single(Part(f64(0))) | Single(Part(f64(0))) | Same |
+| One(AsReal(Tolerated(Share(Count(10))))) | Single(Part(f64(0))) | Single(Part(f64(1) / f64(1024))) | Different |
+| One(AsReal(Tolerated(Within(Count(1))))) | Single(Part(f64(0))) | Single(Part(-f64(0))) | Same |
 
 The share is of the right answer. With 220 the right answer, ten per
 cent is 22, and 200 is within it. With 200 the right answer it is 20,
@@ -449,61 +449,61 @@ A Real with no tolerance cannot be matched, even by itself.
 
 | shape | right | given | result |
 |---|---|---|---|
-| One(AsReal(Unstated)) | Single(Part(to_f64(5.0))) | Single(Part(to_f64(5.0))) | Unmatchable |
-| One(AsReal(Unstated)) | Single(Part(to_f64(5.0))) | Single(Part(to_f64(6.0))) | Unmatchable |
-| One(AsReal(Unstated)) | Single(Part(to_f64(5.0))) | Several([]) | Unmatchable |
+| One(AsReal(Unstated)) | Single(Part(f64(5.0))) | Single(Part(f64(5.0))) | Unmatchable |
+| One(AsReal(Unstated)) | Single(Part(f64(5.0))) | Single(Part(f64(6.0))) | Unmatchable |
+| One(AsReal(Unstated)) | Single(Part(f64(5.0))) | Several([]) | Unmatchable |
 
 A sized type is matched by its bits, and an Integer by its number.
 
 | shape | right | given | result |
 |---|---|---|---|
-| One(AsSingle) | Single(Part(to_f64(1.5))) | Single(Part(to_f64(1.5))) | Same |
-| One(AsSingle) | Single(Part(to_f64(1.5))) | Single(Part(to_f64(1.5) + to_f64(1) / to_f64(4503599627370496))) | Different |
-| One(AsSingle) | Single(Part(to_f64(0))) | Single(Part(-to_f64(0))) | Different |
-| One(AsSingle) | Single(Part(to_f64(2.0))) | Single(Whole(to_big(2))) | Different |
-| One(AsSingle) | Single(Part(to_f64(1) / to_f64(10))) | Single(Part(to_f64(1) / to_f64(10))) | Misfit |
-| One(AsDouble) | Single(Part(to_f64(1) / to_f64(10))) | Single(Part(to_f64(1) / to_f64(10))) | Same |
-| One(AsDouble) | Single(Part(to_f64(1) / to_f64(10))) | Single(Part(to_f64(0.1))) | Different |
-| One(AsDouble) | Single(Part(to_f64(0))) | Single(Part(-to_f64(0))) | Different |
-| One(AsDouble) | Single(Whole(to_big(2))) | Single(Whole(to_big(2))) | Misfit |
-| One(AsInteger) | Single(Whole(to_big(3))) | Single(Whole(to_big(3))) | Same |
-| One(AsInteger) | Single(Whole(to_big(3))) | Single(Whole(to_big(4))) | Different |
-| One(AsInteger) | Single(Whole(to_big(3))) | Single(Part(to_f64(3.0))) | Same |
-| One(AsInteger) | Single(Whole(to_big(3))) | Single(Part(to_f64(3.5))) | Different |
-| One(AsInteger) | Single(Part(to_f64(3.0))) | Single(Whole(to_big(3))) | Misfit |
+| One(AsSingle) | Single(Part(f64(1.5))) | Single(Part(f64(1.5))) | Same |
+| One(AsSingle) | Single(Part(f64(1.5))) | Single(Part(f64(1.5) + f64(1) / f64(4503599627370496))) | Different |
+| One(AsSingle) | Single(Part(f64(0))) | Single(Part(-f64(0))) | Different |
+| One(AsSingle) | Single(Part(f64(2.0))) | Single(Whole(2)) | Different |
+| One(AsSingle) | Single(Part(f64(1) / f64(10))) | Single(Part(f64(1) / f64(10))) | Misfit |
+| One(AsDouble) | Single(Part(f64(1) / f64(10))) | Single(Part(f64(1) / f64(10))) | Same |
+| One(AsDouble) | Single(Part(f64(1) / f64(10))) | Single(Part(f64(f32(0.1)))) | Different |
+| One(AsDouble) | Single(Part(f64(0))) | Single(Part(-f64(0))) | Different |
+| One(AsDouble) | Single(Whole(2)) | Single(Whole(2)) | Misfit |
+| One(AsInteger) | Single(Whole(3)) | Single(Whole(3)) | Same |
+| One(AsInteger) | Single(Whole(3)) | Single(Whole(4)) | Different |
+| One(AsInteger) | Single(Whole(3)) | Single(Part(f64(3.0))) | Same |
+| One(AsInteger) | Single(Whole(3)) | Single(Part(f64(3.5))) | Different |
+| One(AsInteger) | Single(Part(f64(3.0))) | Single(Whole(3)) | Misfit |
 
 A Number goes by what the right answer turns out to be.
 
 | shape | right | given | result |
 |---|---|---|---|
-| One(AsNumber(Tolerated(Within(Fraction(0, 500))))) | Single(Whole(to_big(3))) | Single(Whole(to_big(3))) | Same |
-| One(AsNumber(Tolerated(Within(Fraction(0, 500))))) | Single(Whole(to_big(3))) | Single(Part(to_f64(3.0))) | Same |
-| One(AsNumber(Tolerated(Within(Fraction(0, 500))))) | Single(Whole(to_big(3))) | Single(Part(to_f64(3.25))) | Different |
-| One(AsNumber(Tolerated(Within(Fraction(0, 500))))) | Single(Part(to_f64(3.5))) | Single(Part(to_f64(3.25))) | Same |
-| One(AsNumber(Tolerated(Within(Fraction(0, 500))))) | Single(Part(to_f64(3.5))) | Single(Whole(to_big(4))) | Same |
-| One(AsNumber(Tolerated(Within(Fraction(0, 500))))) | Single(Part(to_f64(3.5))) | Single(Whole(to_big(5))) | Different |
-| One(AsNumber(Unstated)) | Single(Whole(to_big(3))) | Single(Whole(to_big(3))) | Same |
-| One(AsNumber(Unstated)) | Single(Whole(to_big(3))) | Single(Part(to_f64(3.0))) | Same |
-| One(AsNumber(Unstated)) | Single(Part(to_f64(3.5))) | Single(Part(to_f64(3.5))) | Unmatchable |
+| One(AsNumber(Tolerated(Within(Fraction(0, 500))))) | Single(Whole(3)) | Single(Whole(3)) | Same |
+| One(AsNumber(Tolerated(Within(Fraction(0, 500))))) | Single(Whole(3)) | Single(Part(f64(3.0))) | Same |
+| One(AsNumber(Tolerated(Within(Fraction(0, 500))))) | Single(Whole(3)) | Single(Part(f64(3.25))) | Different |
+| One(AsNumber(Tolerated(Within(Fraction(0, 500))))) | Single(Part(f64(3.5))) | Single(Part(f64(3.25))) | Same |
+| One(AsNumber(Tolerated(Within(Fraction(0, 500))))) | Single(Part(f64(3.5))) | Single(Whole(4)) | Same |
+| One(AsNumber(Tolerated(Within(Fraction(0, 500))))) | Single(Part(f64(3.5))) | Single(Whole(5)) | Different |
+| One(AsNumber(Unstated)) | Single(Whole(3)) | Single(Whole(3)) | Same |
+| One(AsNumber(Unstated)) | Single(Whole(3)) | Single(Part(f64(3.0))) | Same |
+| One(AsNumber(Unstated)) | Single(Part(f64(3.5))) | Single(Part(f64(3.5))) | Unmatchable |
 
 Inside a list or a pair, each number goes by its own term.
 
 | shape | right | given | result |
 |---|---|---|---|
-| Many(AsReal(Tolerated(Within(Fraction(0, 500))))) | Several([Part(to_f64(1.0)), Part(to_f64(2.0))]) | Several([Part(to_f64(1.5)), Part(to_f64(1.5))]) | Same |
-| Many(AsReal(Tolerated(Within(Fraction(0, 500))))) | Several([Part(to_f64(1.0)), Part(to_f64(2.0))]) | Several([Part(to_f64(1.5)), Part(to_f64(2.75))]) | Different |
-| Many(AsReal(Tolerated(Within(Fraction(0, 500))))) | Several([Part(to_f64(1.0)), Part(to_f64(2.0))]) | Several([Part(to_f64(1.0))]) | Different |
+| Many(AsReal(Tolerated(Within(Fraction(0, 500))))) | Several([Part(f64(1.0)), Part(f64(2.0))]) | Several([Part(f64(1.5)), Part(f64(1.5))]) | Same |
+| Many(AsReal(Tolerated(Within(Fraction(0, 500))))) | Several([Part(f64(1.0)), Part(f64(2.0))]) | Several([Part(f64(1.5)), Part(f64(2.75))]) | Different |
+| Many(AsReal(Tolerated(Within(Fraction(0, 500))))) | Several([Part(f64(1.0)), Part(f64(2.0))]) | Several([Part(f64(1.0))]) | Different |
 | Many(AsReal(Tolerated(Within(Fraction(0, 500))))) | Several([]) | Several([]) | Same |
-| Many(AsReal(Tolerated(Within(Fraction(0, 500))))) | Several([Part(to_f64(1.0))]) | Single(Part(to_f64(1.0))) | Different |
-| Many(AsReal(Unstated)) | Several([Part(to_f64(1.0))]) | Several([Part(to_f64(1.0))]) | Unmatchable |
+| Many(AsReal(Tolerated(Within(Fraction(0, 500))))) | Several([Part(f64(1.0))]) | Single(Part(f64(1.0))) | Different |
+| Many(AsReal(Unstated)) | Several([Part(f64(1.0))]) | Several([Part(f64(1.0))]) | Unmatchable |
 | Many(AsReal(Unstated)) | Several([]) | Several([]) | Same |
-| Many(AsInteger) | Several([Whole(to_big(1)), Part(to_f64(2.0))]) | Several([]) | Misfit |
-| Two(AsReal(Tolerated(Within(Count(1)))), AsInteger) | Couple(Part(to_f64(10)), Whole(to_big(7))) | Couple(Part(to_f64(10.5)), Whole(to_big(7))) | Same |
-| Two(AsReal(Tolerated(Within(Count(1)))), AsInteger) | Couple(Part(to_f64(10)), Whole(to_big(7))) | Couple(Part(to_f64(10.5)), Whole(to_big(8))) | Different |
-| Two(AsReal(Tolerated(Within(Count(1)))), AsReal(Tolerated(Within(Count(5))))) | Couple(Part(to_f64(10)), Part(to_f64(10))) | Couple(Part(to_f64(12)), Part(to_f64(12))) | Different |
-| Two(AsReal(Tolerated(Within(Count(1)))), AsReal(Tolerated(Within(Count(5))))) | Couple(Part(to_f64(10)), Part(to_f64(10))) | Couple(Part(to_f64(11)), Part(to_f64(15))) | Same |
-| Two(AsReal(Tolerated(Within(Count(1)))), AsReal(Unstated)) | Couple(Part(to_f64(10)), Part(to_f64(10))) | Couple(Part(to_f64(10)), Part(to_f64(10))) | Unmatchable |
-| Two(AsSingle, AsDouble) | Couple(Part(to_f64(1.5)), Part(to_f64(1) / to_f64(10))) | Couple(Part(to_f64(1.5)), Part(to_f64(1) / to_f64(10))) | Same |
+| Many(AsInteger) | Several([Whole(1), Part(f64(2.0))]) | Several([]) | Misfit |
+| Two(AsReal(Tolerated(Within(Count(1)))), AsInteger) | Couple(Part(f64(10)), Whole(7)) | Couple(Part(f64(10.5)), Whole(7)) | Same |
+| Two(AsReal(Tolerated(Within(Count(1)))), AsInteger) | Couple(Part(f64(10)), Whole(7)) | Couple(Part(f64(10.5)), Whole(8)) | Different |
+| Two(AsReal(Tolerated(Within(Count(1)))), AsReal(Tolerated(Within(Count(5))))) | Couple(Part(f64(10)), Part(f64(10))) | Couple(Part(f64(12)), Part(f64(12))) | Different |
+| Two(AsReal(Tolerated(Within(Count(1)))), AsReal(Tolerated(Within(Count(5))))) | Couple(Part(f64(10)), Part(f64(10))) | Couple(Part(f64(11)), Part(f64(15))) | Same |
+| Two(AsReal(Tolerated(Within(Count(1)))), AsReal(Unstated)) | Couple(Part(f64(10)), Part(f64(10))) | Couple(Part(f64(10)), Part(f64(10))) | Unmatchable |
+| Two(AsSingle, AsDouble) | Couple(Part(f64(1.5)), Part(f64(1) / f64(10))) | Couple(Part(f64(1.5)), Part(f64(1) / f64(10))) | Same |
 
 An answer always matches itself, unless it cannot be matched at all.
 
@@ -537,12 +537,12 @@ term Shown: Plain(Small) | Point(Small, Parts)
 
 define shown_text(s: Shown) -> text
   = match s
-      | Plain(n)    -> to_text(n)
-      | Point(n, k) -> to_text(n) ++ "." ++ three_digits(k)
+      | Plain(n)    -> text(n)
+      | Point(n, k) -> text(n) ++ "." ++ three_digits(k)
 
 define shown_real(s: Shown) -> f64
   = match s
-      | Plain(n)    -> to_f64(n)
+      | Plain(n)    -> f64(n)
       | Point(n, k) -> thousandths(n, k)
 
 requirement tolerance_example_source(tolerance: Tolerance, argument: Shown, expected: Shown) -> text
@@ -576,7 +576,7 @@ term Held: Fails | Passes
 requirement tolerance_example(tolerance: Tolerance, argument: Shown, expected: Shown) -> Held
   = match tolerance
       | Unstated     -> Fails
-      | Tolerated(s) -> if near(exact_of(shown_real(argument) / to_f64(3)), s, exact_of(shown_real(expected))) then Passes
+      | Tolerated(s) -> if near(exact_of(shown_real(argument) / f64(3)), s, exact_of(shown_real(expected))) then Passes
                         else Fails
 ```
 

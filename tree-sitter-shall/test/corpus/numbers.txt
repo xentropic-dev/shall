@@ -1,11 +1,11 @@
 ================================================================================
-Bigs and f64s as types
+Plain and sized types
 ================================================================================
 
-term Count: big
-term Dozen: big, 0..12
+term Count: integer
+term Dozen: natural, 0..12
 term Share: f64, 0.0..1.5
-term Box: Holds(big, f64)
+term Box: Holds(number, u8)
 
 --------------------------------------------------------------------------------
 
@@ -34,11 +34,11 @@ term Box: Holds(big, f64)
         (primitive_type)))))
 
 ================================================================================
-Bigs and f64s in a definition
+Type names called as functions
 ================================================================================
 
-define mean(a: f32, b: list of f64, big: big) -> f64
-  = to_f64(a) + at(b, 0) / to_f64(to_int(big))
+define mean(a: f32, b: list of f64, n: i64) -> f64
+  = f64(a) + at(b, 0) / f64(text(n))
 
 --------------------------------------------------------------------------------
 
@@ -59,7 +59,7 @@ define mean(a: f32, b: list of f64, big: big) -> f64
     result: (primitive_type)
     body: (binary_expression
       left: (call
-        function: (identifier)
+        function: (primitive_type)
         arguments: (arguments
           (identifier)))
       right: (binary_expression
@@ -69,9 +69,115 @@ define mean(a: f32, b: list of f64, big: big) -> f64
             (identifier)
             (integer)))
         right: (call
-          function: (identifier)
+          function: (primitive_type)
           arguments: (arguments
             (call
-              function: (identifier)
+              function: (primitive_type)
               arguments: (arguments
                 (identifier)))))))))
+
+================================================================================
+Division words
+================================================================================
+
+define h(a: integer, b: integer) -> integer
+  = a div b + a mod b * a quot b - a rem b
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (definition
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (primitive_type))
+      (parameter
+        (identifier)
+        (primitive_type)))
+    (primitive_type)
+    (binary_expression
+      (binary_expression
+        (binary_expression
+          (identifier)
+          (identifier))
+        (binary_expression
+          (binary_expression
+            (binary_expression
+              (identifier)
+              (identifier))
+            (identifier))
+          (identifier)))
+      (binary_expression
+        (identifier)
+        (identifier)))))
+
+================================================================================
+A tolerance on a term
+================================================================================
+
+term Yards: real, 0..200, within 0.01
+term Share: real, within 0.1%
+term Loose: number, within 5
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (term
+    (identifier)
+    (primitive_type)
+    (range
+      (integer)
+      (integer))
+    (tolerance
+      (float)))
+  (term
+    (identifier)
+    (primitive_type)
+    (tolerance
+      (float)))
+  (term
+    (identifier)
+    (primitive_type)
+    (tolerance
+      (integer))))
+
+================================================================================
+Within, of
+================================================================================
+
+property for all a: real, b: real:
+  a within 0.01 of b or a + 1 within 5% of b * 2 and not a within 3 of 0
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (property
+    (parameter
+      (identifier)
+      (primitive_type))
+    (parameter
+      (identifier)
+      (primitive_type))
+    (binary_expression
+      (within_expression
+        (identifier)
+        (tolerance
+          (float))
+        (identifier))
+      (binary_expression
+        (within_expression
+          (binary_expression
+            (identifier)
+            (integer))
+          (tolerance
+            (integer))
+          (binary_expression
+            (identifier)
+            (integer)))
+        (unary_expression
+          (within_expression
+            (identifier)
+            (tolerance
+              (integer))
+            (integer)))))))

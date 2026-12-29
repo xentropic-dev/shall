@@ -4,9 +4,9 @@ The Fibonacci sequence starts 0, 1, and every later number is the sum of
 the two before it: 0, 1, 1, 2, 3, 5, 8, 13, 21, ...
 
 ```spec
-term Index: int, 0..90
+term Index: natural, 0..90
 
-requirement fibonacci(n: Index) -> int
+requirement fibonacci(n: Index) -> natural
   = if n < 2 then n
     else fibonacci(n - 1) + fibonacci(n - 2)
 ```
@@ -20,12 +20,12 @@ Each number is at least as large as the one before, and the sequence
 obeys Cassini's identity in the form that avoids negative numbers:
 
 ```spec
-term Later: int, 1..90
+term Later: integer, 1..90
 
 property for all n: Later:
   fibonacci(n) >= fibonacci(n - 1)
 
-term Small: int, 1..45
+term Small: integer, 1..45
 
 property for all n: Small:
   let gap = fibonacci(n - 1) * fibonacci(n + 1) - fibonacci(n) * fibonacci(n) in

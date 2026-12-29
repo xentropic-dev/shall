@@ -1,9 +1,9 @@
 # Numbers
 
-How Shall will name and work with numbers. This is the decided design. The
-tool does not do it yet: today it has `int`, `f32`, `f64` and `big`, as the
-README describes. The reasons for the larger choices are in `docs/adr`, and
-the words are defined in `GLOSSARY.md`.
+How Shall names and works with numbers. This is the decided design, and
+the tool does it: the README describes the language as it is. The reasons
+for the larger choices are in `docs/adr`, and the words are defined in
+`GLOSSARY.md`.
 
 Every detail is pinned in `docs/reqs`: `numbers.req.md`,
 `conversions.req.md` and `tolerance.req.md`. Where this page and they

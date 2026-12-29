@@ -3,10 +3,11 @@
 
 use crate::ast::*;
 use crate::lex::{lex, Tok, Token};
+use crate::num::{Int, Num, Written};
 
-const RESERVED: [&str; 21] = [
+const RESERVED: [&str; 26] = [
     "term", "requirement", "define", "example", "property", "for", "all", "if", "then", "else", "let", "in",
-    "and", "or", "not", "implies", "is", "rejected", "match", "where", "with",
+    "and", "or", "not", "implies", "is", "rejected", "match", "where", "with", "div", "mod", "quot", "rem", "within",
 ];
 
 pub fn is_reserved(word: &str) -> bool {
@@ -67,8 +68,7 @@ impl Parser {
     fn describe(&self) -> String {
         match self.peek() {
             Tok::Ident(s) => format!("`{s}`"),
-            Tok::Int(n) => n.to_string(),
-            Tok::Float(x) => format!("{x:?}"),
+            Tok::Int(n) | Tok::Real(n) => n.clone(),
             Tok::Str(s) => format!("{s:?}"),
             Tok::Sym(s) => format!("`{s}`"),
             Tok::Eof => "the end of the spec".to_string(),
@@ -97,6 +97,9 @@ impl Parser {
         }
         if s == "_" {
             return Err(Diag::new(line, "`_` stands for any value in a pattern and cannot be used as a name".to_string()));
+        }
+        if Num::from_name(&s).is_some() {
+            return Err(Diag::new(line, format!("`{s}` is the name of a type and cannot be used as a name")));
         }
         Ok(s)
     }
@@ -176,13 +179,17 @@ impl Parser {
                 }
                 cases.push(CaseDecl { name: case, fields, names });
                 if !self.eat_sym("|") {
-                    return Ok(TermDecl { name, base: String::new(), cases, range: None, alphabet: None, line });
+                    return Ok(TermDecl { name, base: String::new(), cases, range: None, alphabet: None, tol: None, line });
                 }
             }
         }
-        let base = self.type_ref("a type: int, f32, text, bool, a list, or cases")?;
+        let base = self.type_ref("a type: number, integer, real, text, bool, a list, or cases")?;
         let mut range = None;
-        if self.eat_sym(",") {
+        let mut tol = None;
+        // term Speed: real, 0..90, within 0.01      The tolerance comes last.
+        if self.eat_sym(",") && self.eat_word("within") {
+            tol = Some(self.tolerance()?);
+        } else if self.toks[self.i - 1].tok == Tok::Sym(",") {
             let lo = self.bound()?;
             self.sym("..")?;
             let hi = self.bound()?;
@@ -199,7 +206,26 @@ impl Parser {
             self.i += 1;
             alphabet = Some(allowed);
         }
-        Ok(TermDecl { name, base, cases: Vec::new(), range, alphabet, line })
+        if tol.is_none() && range.is_some() && self.eat_sym(",") {
+            self.word("within")?;
+            tol = Some(self.tolerance()?);
+        }
+        Ok(TermDecl { name, base, cases: Vec::new(), range, alphabet, tol, line })
+    }
+
+    /// What follows `within`: one written number above zero, and perhaps `%`.
+    fn tolerance(&mut self) -> R<Tol> {
+        let line = self.line();
+        let text = match self.peek() {
+            Tok::Int(n) | Tok::Real(n) => n.clone(),
+            _ => return self.fail("how close, as one written number above zero"),
+        };
+        self.i += 1;
+        let amount = Written { negative: false, text };
+        if amount.is_zero() {
+            return Err(Diag::new(line, "a tolerance must be above zero; a sized type such as f64 is compared exactly".to_string()));
+        }
+        Ok(Tol { amount, share: self.eat_sym("%") })
     }
 
     /// A type name, or `list of NAME`.
@@ -213,15 +239,14 @@ impl Parser {
         Ok(name)
     }
 
-    fn bound(&mut self) -> R<Value> {
+    fn bound(&mut self) -> R<Written> {
         let negative = self.eat_sym("-");
-        let v = match self.peek() {
-            Tok::Int(n) => Value::Int(if negative { -*n } else { *n }),
-            Tok::Float(x) => Value::F32(if negative { -*x } else { *x }),
+        let text = match self.peek() {
+            Tok::Int(n) | Tok::Real(n) => n.clone(),
             _ => return self.fail("a number"),
         };
         self.i += 1;
-        Ok(v)
+        Ok(Written { negative, text })
     }
 
     fn typed_names(&mut self, what: &str) -> R<Vec<(String, String)>> {
@@ -365,14 +390,18 @@ impl Parser {
     }
 
     /// What a branch of a `match` starts with, or what a `let` takes apart:
-    /// `_`, a name, an int, a text, a bool, or a case holding more patterns.
+    /// `_`, a name, an Integer, a text, a bool, or a case holding more patterns.
     fn pattern(&mut self) -> R<Pat> {
-        const WANTED: &str = "a pattern: a case, a name, `_`, an int, a text, true or false";
+        const WANTED: &str = "a pattern: a case, a name, `_`, an Integer, a text, true or false";
         let line = self.line();
         let negative = self.eat_sym("-");
         let pat = match self.peek().clone() {
-            Tok::Int(n) => Pat::Lit(Value::Int(if negative { -n } else { n })),
-            Tok::Float(x) => Pat::Lit(Value::F32(if negative { -x } else { x })),
+            Tok::Int(n) => {
+                let n = Int::parse(&n).unwrap_or(Int::Small(0));
+                Pat::Lit(Value::Int(if negative { n.neg() } else { n }))
+            }
+            // The checker turns this away: a Real in a pattern would be an equality.
+            Tok::Real(x) => Pat::Lit(Value::Real(x.parse().unwrap_or(0.0))),
             _ if negative => return self.fail("a number"),
             Tok::Str(s) => Pat::Lit(Value::Text(s)),
             Tok::Ident(s) if s == "true" => Pat::Lit(Value::Bool(true)),
@@ -430,14 +459,28 @@ impl Parser {
             Tok::Sym("-") => (Op::Sub, 7, false),
             Tok::Sym("*") => (Op::Mul, 8, false),
             Tok::Sym("/") => (Op::Div, 8, false),
-            Tok::Sym("%") => (Op::Rem, 8, false),
+            Tok::Ident(s) if s == "div" => (Op::FloorDiv, 8, false),
+            Tok::Ident(s) if s == "mod" => (Op::Mod, 8, false),
+            Tok::Ident(s) if s == "quot" => (Op::Quot, 8, false),
+            Tok::Ident(s) if s == "rem" => (Op::Rem, 8, false),
             _ => return None,
         })
     }
 
     fn binary(&mut self, min: u8) -> R<Expr> {
         let mut lhs = self.unary()?;
-        while let Some((op, prec, right)) = self.peek_op() {
+        loop {
+            // a + 1 within 0.01 of b * 2      Binds as the comparisons do.
+            if min <= 5 && matches!(self.peek(), Tok::Ident(s) if s == "within") {
+                let line = self.line();
+                self.i += 1;
+                let tol = self.tolerance()?;
+                self.word("of")?;
+                let rhs = self.binary(6)?;
+                lhs = Expr { kind: Kind::Within(lhs.into(), tol, rhs.into()), line };
+                continue;
+            }
+            let Some((op, prec, right)) = self.peek_op() else { break };
             if prec < min {
                 break;
             }
@@ -458,9 +501,9 @@ impl Parser {
         }
         if self.eat_sym("-") {
             let e = self.unary()?;
+            // A minus sign in front of a written number is part of it.
             let kind = match e.kind {
-                Kind::Lit(Value::Int(n)) => Kind::Lit(Value::Int(-n)),
-                Kind::Lit(Value::F32(x)) => Kind::Lit(Value::F32(-x)),
+                Kind::Num(w) => Kind::Num(Written { negative: !w.negative, text: w.text }),
                 _ => Kind::Neg(e.into()),
             };
             return Ok(Expr { kind, line });
@@ -504,8 +547,7 @@ impl Parser {
     fn primary(&mut self) -> R<Expr> {
         let line = self.line();
         let kind = match self.peek().clone() {
-            Tok::Int(n) => Kind::Lit(Value::Int(n)),
-            Tok::Float(x) => Kind::Lit(Value::F32(x)),
+            Tok::Int(text) | Tok::Real(text) => Kind::Num(Written { negative: false, text }),
             Tok::Str(s) => Kind::Lit(Value::Text(s)),
             Tok::Sym("(") => {
                 self.i += 1;
